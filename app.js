@@ -670,29 +670,48 @@
 
   // --- Vue en éventail (ascendants, pensée pour l'impression) ------------
 
-  function openFanChart() {
-    var cr = currentRoot();
-    if (!cr || !state.persons[cr]) { alert('Ajoute au moins une personne avant de générer l’éventail.'); return; }
-    var svgEl = $('#fanChartSvg');
-    var info = FanChart.render(svgEl, state, cr, {});
-    var infoEl = $('#fanChartInfo');
-    if (infoEl) {
-      var txt = ' — ' + info.generations + ' génération(s) d’ascendants';
-      // La profondeur réelle des données peut dépasser ce qui reste lisible
-      // sur le graphique (voir FanChart.pickGenerationCount) : le signaler
-      // plutôt que de laisser croire que tout a été affiché.
-      if (info.realDepth > info.generations) {
-        txt += ' (limité pour rester lisible — ' + info.realDepth + ' connues au total)';
-      }
-      infoEl.textContent = txt;
-    }
-    $('#fanChartOverlay').classList.remove('hidden');
+  // Zoom de l'aperçu seulement : 1 = la feuille entière tient en largeur.
+  var fanZoom = 1, fanRoot = null, fanGen = 0;
+  function setFanZoom(z) {
+    var wrap = $('.fan-svg-wrap'), cx = (wrap.scrollLeft + wrap.clientWidth / 2) / (wrap.scrollWidth || 1), cy = (wrap.scrollTop + wrap.clientHeight / 2) / (wrap.scrollHeight || 1);
+    fanZoom = Math.max(1, Math.min(6, z));
+    $('#fanChartSvg').style.width = (fanZoom * 100) + '%';
+    wrap.scrollLeft = cx * wrap.scrollWidth - wrap.clientWidth / 2;
+    wrap.scrollTop = cy * wrap.scrollHeight - wrap.clientHeight / 2;
   }
-  function closeFanChart() { $('#fanChartOverlay').classList.add('hidden'); }
+  function renderFan() {
+    var paper = $('#fanPaper').value, size = FanChart.PAPERS[paper];
+    var info = FanChart.render($('#fanChartSvg'), state, fanRoot, { paper: paper, generations: fanGen });
+    var sel = $('#fanGen'), html = '';
+    for (var g = 1; g <= info.max; g++) html += '<option value="' + g + '"' + (g === info.generations ? ' selected' : '') + '>' + g + '</option>';
+    sel.innerHTML = html;
+    // La feuille imprimée a exactement la taille du dessin (marges comprises).
+    $('#fanPageStyle').textContent = '@page { size: ' + paper + ' landscape; margin: 0; } @media print { .fan-svg { width: ' + size.w + 'mm !important; height: ' + (size.h - 1) + 'mm !important; } }';
+    $('#fanChartInfo').textContent = info.known + ' ancêtre(s) sur ' + info.generations + ' génération(s)' +
+      (info.realDepth > info.generations ? ', ' + info.realDepth + ' connues. Pour la suite d’une lignée, ouvre l’éventail depuis un ancêtre.' : '.');
+  }
+  function openFanChart() {
+    fanRoot = currentRoot();
+    if (!fanRoot || !state.persons[fanRoot]) { alert('Ajoute au moins une personne avant de générer l’éventail.'); return; }
+    fanGen = 0;
+    renderFan();
+    $('#fanChartOverlay').classList.remove('hidden');
+    setFanZoom(1);
+  }
+  function closeFanChart() { $('#fanChartOverlay').classList.add('hidden'); $('#fanPageStyle').textContent = ''; }
 
   $('#btnFanChart').addEventListener('click', openFanChart);
   $('#btnFanClose').addEventListener('click', closeFanChart);
-  $('#btnFanPrint').addEventListener('click', function () { window.print(); });
+  $('#fanPaper').addEventListener('change', function () { fanGen = 0; renderFan(); });
+  $('#fanGen').addEventListener('change', function () { fanGen = +this.value; renderFan(); });
+  $('#btnFanZoomIn').addEventListener('click', function () { setFanZoom(fanZoom * 1.5); });
+  $('#btnFanZoomOut').addEventListener('click', function () { setFanZoom(fanZoom / 1.5); });
+  $('#btnFanPrint').addEventListener('click', function () {
+    var Cap = window.Capacitor;
+    // La fenêtre interne d'Android ne sait pas imprimer.
+    if (Cap && Cap.isNativePlatform && Cap.isNativePlatform()) { toast('Impression possible seulement depuis la version web. Ici, utilise « Exporter ».', 'error'); return; }
+    window.print();
+  });
   $('#btnFanExportSvg').addEventListener('click', function () {
     var svgEl = $('#fanChartSvg');
     var xml = new XMLSerializer().serializeToString(svgEl);
@@ -2092,7 +2111,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.13.0';
+  var APP_VERSION = '1.14.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 

@@ -371,6 +371,7 @@
      <dialog> ouvert reste peu fiable selon les navigateurs/WebView — un
      div classique s'imprime normalement avec les règles @media print
      ci-dessous. -->
+<style id="fanPageStyle"></style>
 <div id="fanChartOverlay" class="fan-overlay hidden">
   <div class="fan-toolbar">
     <div>
@@ -378,6 +379,10 @@
       <span id="fanChartInfo" class="muted"></span>
     </div>
     <div class="btn-row">
+      <label class="fan-opt">Feuille <select id="fanPaper"><option>A4</option><option>A3</option></select></label>
+      <label class="fan-opt">Générations <select id="fanGen"></select></label>
+      <button type="button" id="btnFanZoomOut" class="btn btn-sm" aria-label="Réduire l'aperçu">−</button>
+      <button type="button" id="btnFanZoomIn" class="btn btn-sm" aria-label="Agrandir l'aperçu">+</button>
       <button type="button" id="btnFanPrint" class="btn btn-accent btn-sm">🖨 Imprimer</button>
       <button type="button" id="btnFanExportSvg" class="btn btn-sm">💾 Exporter (.svg)</button>
       <button type="button" id="btnFanClose" class="btn btn-ghost btn-sm">Fermer</button>
