@@ -52,13 +52,13 @@
     return '<span class="avatar' + (photo ? ' has-photo' : '') + (sexe ? ' sexe-' + sexe : '') + '">' + inner + badge + '</span>';
   }
 
+  // « Né », « Née », ou « Né(e) » si le sexe n'est pas précisé.
+  function accord(p, mot) { return mot + (p.sexe === 'H' ? '' : p.sexe === 'F' ? 'e' : '(e)'); }
+
   function subLine(p) {
     var ageInfo = Store.computeAge(p);
-    var ageTxt = ageInfo ? ' · ' + ageInfo.age + ' ans' : '';
-    if (p.naissance && p.naissance.date) return 'né(e) ' + formatDateFr(p.naissance.date) + ageTxt;
-    if (p.naissance && p.naissance.lieu) return p.naissance.lieu + ageTxt;
-    if (p.decede) return 'Décédé(e)' + ageTxt;
-    return '';
+    return [personYears(p) || (p.naissance && p.naissance.lieu) || '', ageInfo ? ageInfo.age + ' ans' : '']
+      .filter(Boolean).join(' · ');
   }
 
   // Version « puces » de detailMeta, pour l'en-tête de fiche : au lieu d'une
@@ -72,11 +72,11 @@
     var chips = [];
     if (p.naissance && (p.naissance.date || p.naissance.lieu)) {
       var birthTxt = [p.naissance.date ? formatDateFr(p.naissance.date) : '', p.naissance.lieu ? 'à ' + p.naissance.lieu : ''].filter(Boolean).join(' ');
-      chips.push('<span class="chip chip-fact">🎂 Né(e) ' + escapeHtml(birthTxt) + '</span>');
+      chips.push('<span class="chip chip-fact">🎂 ' + accord(p, 'Né') + ' ' + escapeHtml(birthTxt) + '</span>');
     }
     if (p.decede || (p.deces && (p.deces.date || p.deces.lieu))) {
       var deathTxt = [p.deces.date ? formatDateFr(p.deces.date) : '', p.deces.lieu ? 'à ' + p.deces.lieu : ''].filter(Boolean).join(' ');
-      chips.push('<span class="chip chip-fact">✝ Décédé(e) ' + escapeHtml(deathTxt) + '</span>');
+      chips.push('<span class="chip chip-fact">✝ ' + accord(p, 'Décédé') + ' ' + escapeHtml(deathTxt) + '</span>');
       if (ageInfo && ageInfo.atDeath) chips.push('<span class="chip chip-age">' + ageInfo.age + ' ans</span>');
     } else if (ageInfo) {
       chips.push('<span class="chip chip-age">' + ageInfo.age + ' ans</span>');
@@ -162,8 +162,14 @@
   // serait visible mais impossible à cliquer. Elles reviennent dans <body>
   // (ou la fenêtre suivante) quand la fenêtre se ferme.
   function toastHost() {
+    return topDialog() || document.body;
+  }
+  // Fenêtre au premier plan. La fiche est toujours dessous : les autres
+  // (formulaire, sélecteur, doublons…) s'ouvrent à partir d'elle.
+  function topDialog() {
     var open = $all('dialog[open]');
-    return open.length ? open[open.length - 1] : document.body;
+    var over = open.filter(function (d) { return d !== detailDialog; });
+    return over[over.length - 1] || open[0] || null;
   }
   function rehomeToasts() {
     if (!toastWrap) return;
@@ -234,7 +240,8 @@
       fn: function () {
         state = JSON.parse(snapshot);
         Store.save(state);
-        if (detailDialog.open) closeDetail();
+        var shown = detailContent.dataset.personId;
+        if (detailDialog.open) { if (state.persons[shown]) showInDialog(shown); else closeDetail(); }
         refreshAll();
         toast('↺ Action annulée.');
       }
@@ -305,6 +312,7 @@
       if (parsed.deces.date) $('#fDecesDate').value = formatDateFr(parsed.deces.date);
       if (parsed.deces.lieu) $('#fDecesLieu').value = parsed.deces.lieu;
     }
+    syncDecesFields();
     toast('✓ Champs remplis depuis Geneanet — vérifie avant d’enregistrer.');
     return true;
   }
@@ -462,6 +470,7 @@
     if (!hasPersons) {
       while (treeSvg.firstChild) treeSvg.removeChild(treeSvg.firstChild);
       renderBreadcrumb();
+      renderPeek();
       return;
     }
     if (!state.rootId || !state.persons[state.rootId]) state.rootId = Object.keys(state.persons)[0];
@@ -513,8 +522,22 @@
     updateNav();
     syncPane();
     renderQuickList();
+    renderPeek();
   }
   var lastViewKey = null;
+
+  // Mobile : bandeau de la personne au centre, sous l'arbre (le « i » des
+  // pastilles est trop petit pour le doigt).
+  var treePeek = $('#treePeek');
+  function renderPeek() {
+    var p = state.persons[currentRoot()];
+    treePeek.hidden = !p;
+    if (!p) return;
+    treePeek.innerHTML = avatarHTML(p) + '<span class="person-line-main"><span class="person-line-name">' +
+      escapeHtml(Store.fullName(p)) + '</span><span class="person-line-sub">' + escapeHtml(subLine(p)) +
+      '</span></span><span class="tree-peek-go">Voir la fiche ›</span>';
+  }
+  treePeek.addEventListener('click', function () { openDetail(currentRoot()); });
 
   // --- Mise en page PC (≥ 1100 px) : recherche | arbre | fiche ------------
 
@@ -532,7 +555,7 @@
       var body = $('#detailPaneBody');
       if (detailContent.parentNode !== body) body.appendChild(detailContent);
     } else if (detailContent.parentNode !== detailDialog) {
-      detailDialog.insertBefore(detailContent, detailDialog.querySelector('.dialog-actions'));
+      detailDialog.appendChild(detailContent);
     }
   }
 
@@ -1141,6 +1164,28 @@
     });
   }
 
+  // Champs de décès affichés seulement si utiles : case cochée, ou valeur
+  // déjà saisie (jamais de donnée cachée).
+  function syncDecesFields() {
+    var show = $('#fDecede').checked || !!$('#fDecesDate').value || !!$('#fDecesLieu').value;
+    $all('.f-deces').forEach(function (l) { l.hidden = !show; });
+  }
+  $('#fDecede').addEventListener('change', syncDecesFields);
+
+  // Contenu du formulaire à l'ouverture, pour savoir s'il a été modifié.
+  var formSnapshot = '';
+  function formValues() {
+    return $all('#personForm input:not([type=file]), #personForm select, #personForm textarea').map(function (f) {
+      return f.type === 'checkbox' ? f.checked : f.value;
+    }).join('\u0001') + '\u0001' + $('#fPhotoPreview').innerHTML;
+  }
+  function confirmLeaveForm() {
+    return formValues() === formSnapshot || confirm('Abandonner la saisie en cours ?');
+  }
+  $('#personDialog').addEventListener('cancel', function (e) {
+    if (e.target === this && !confirmLeaveForm()) e.preventDefault();
+  });
+
   // `prefill` (utilisé seulement pour une NOUVELLE personne, ignoré en
   // modification) : reprend la recherche qui a mené ici — évite de retaper
   // un nom qu'on vient déjà de chercher sans le trouver (ex. « + Nouvelle
@@ -1246,7 +1291,11 @@
       form.addEventListener('submit', onSubmit);
       btnCancel.addEventListener('click', onCancel);
       dlg.addEventListener('close', onClose);
+      syncDecesFields();
+      formSnapshot = formValues();
       dlg.showModal();
+      dlg.scrollTop = 0;
+      if (!existing) $('#fPrenom').focus();
     });
   }
 
@@ -1362,16 +1411,18 @@
   // générique) ; sexe (optionnel) préremplit le sexe sur la fiche de la
   // nouvelle personne créée depuis ce bouton précis.
   function relSection(title, list, addSpecs, unlinkKind) {
-    var chips = list.map(function (p) {
-      var name = '<span class="chip-name" data-open="' + escapeHtml(p.id) + '">' + escapeHtml(Store.fullName(p)) + '</span>';
-      var rm = unlinkKind ? '<button class="chip-x" type="button" title="Détacher" data-unlink="' + unlinkKind + '" data-id="' + escapeHtml(p.id) + '">×</button>' : '';
-      return '<span class="chip">' + name + rm + '</span>';
+    var rows = list.map(function (p) {
+      var name = escapeHtml(Store.fullName(p));
+      var rm = unlinkKind ? '<button class="btn btn-sm rel-unlink" type="button" aria-label="Détacher ' + name + '" data-unlink="' + unlinkKind + '" data-id="' + escapeHtml(p.id) + '">Détacher</button>' : '';
+      return '<div class="rel-row"><button class="rel-open" type="button" data-open="' + escapeHtml(p.id) + '">' + avatarHTML(p) +
+        '<span class="person-line-main"><span class="person-line-name">' + name + '</span><span class="person-line-sub">' + escapeHtml(subLine(p)) +
+        '</span></span><span class="rel-go" aria-hidden="true">›</span></button>' + rm + '</div>';
     }).join('');
     var addChips = (addSpecs || []).map(function (spec) {
-      return '<span class="chip chip-add" data-act="' + spec.action + '"' + (spec.sexe ? ' data-sexe="' + spec.sexe + '"' : '') + '>+ ' + escapeHtml(spec.label) + '</span>';
+      return '<button type="button" class="chip chip-add" data-act="' + spec.action + '"' + (spec.sexe ? ' data-sexe="' + spec.sexe + '"' : '') + '>+ ' + escapeHtml(spec.label) + '</button>';
     }).join('');
     var emptyHint = (!list.length && !(addSpecs && addSpecs.length)) ? '<span class="muted">—</span>' : '';
-    return '<div class="detail-section"><h3>' + title + '</h3><div class="chip-row">' + chips + addChips + emptyHint + '</div></div>';
+    return '<div class="detail-section"><h3>' + title + '</h3>' + rows + '<div class="chip-row">' + addChips + emptyHint + '</div></div>';
   }
 
   function renderDetail(personId) {
@@ -1411,6 +1462,8 @@
       relSection('Parents', parents, parentSpecs, 'parent') +
       relSection('Conjoint(s)', spouses, [spouseSpec], 'spouse') +
       relSection('Enfants', children, [{ label: 'Ajouter un enfant', action: 'add-child', sexe: null }], 'child') +
+      (parents.length || spouses.length || children.length
+        ? '<button type="button" class="btn btn-ghost btn-sm rel-edit" data-rel-edit aria-pressed="false">Corriger un lien</button>' : '') +
       '</div>';
 
     if (siblings.length) {
@@ -1420,38 +1473,52 @@
       html += '<div class="detail-section-muted"><div class="detail-section"><h3>Notes</h3><div class="detail-notes">' + escapeHtml(p.notes) + '</div></div></div>';
     }
 
-    // Trois groupes distincts plutôt qu'un tas de boutons indifférenciés :
-    // action principale, outils/navigation secondaires, puis suppression
-    // nettement à part (irréversible, ne doit pas se cliquer par réflexe).
+    // Deux actions courantes en évidence ; le reste (recherches en ligne,
+    // racine, suppression) est replié pour ne pas encombrer la fiche.
     html += '<div class="detail-actions">' +
       '<div class="detail-actions-row">' +
-        '<button class="btn btn-accent" data-act="edit">✎ Modifier</button>' +
-        '<button class="btn" data-act="complete-online">🔎 Compléter en ligne</button>' +
+        '<button class="btn btn-accent" type="button" data-act="edit">✎ Modifier</button>' +
+        '<button class="btn" type="button" data-act="center">🌳 Voir dans l’arbre</button>' +
       '</div>' +
-      '<div class="detail-actions-row detail-actions-secondary">' +
-        '<button class="btn btn-ghost btn-sm" data-act="center">📍 Centrer la vue</button>' +
-        '<button class="btn btn-ghost btn-sm" data-act="set-home">🏠 Définir comme racine</button>' +
-        '<button class="btn btn-ghost btn-sm" data-act="find-duplicates">🔗 Doublons locaux</button>' +
-        '<button class="btn btn-ghost btn-sm" data-act="open-geneanet" title="Ouvre la recherche Geneanet dans le navigateur, préremplie">🌐 Chercher sur Geneanet</button>' +
-        '<button class="btn btn-ghost btn-sm" data-act="open-antenati" title="Ouvre la recherche nominative du Portale Antenati (archives d’état civil italiennes), préremplie">🇮🇹 Chercher sur Antenati</button>' +
-      '</div>' +
-      '<div class="detail-actions-danger">' +
-        '<button class="btn btn-danger btn-sm" data-act="delete">🗑 Supprimer cette personne</button>' +
-      '</div>' +
+      '<details class="detail-more"><summary>Plus d’actions</summary>' +
+        '<button type="button" data-act="complete-online">🔎 Compléter avec WikiTree</button>' +
+        '<button type="button" data-act="open-geneanet">🌐 Chercher sur Geneanet</button>' +
+        '<button type="button" data-act="open-antenati">🇮🇹 Chercher sur Antenati</button>' +
+        '<button type="button" data-act="find-duplicates">🔗 Chercher un doublon dans l’arbre</button>' +
+        '<button type="button" data-act="set-home">🏠 Définir comme racine</button>' +
+        '<button type="button" class="detail-delete" data-act="delete">🗑 Supprimer cette personne</button>' +
+      '</details>' +
       '</div>';
 
     detailContent.innerHTML = html;
     detailContent.dataset.personId = personId;
   }
 
+  // Fiches parcourues dans la fenêtre (parent, enfant…), pour « Retour ».
+  var detailTrail = [];
+  function showInDialog(personId) {
+    renderDetail(personId);
+    $('#btnDetailBack').hidden = !detailTrail.length;
+    detailDialog.scrollTop = 0;
+  }
+  function detailBack() {
+    var prev;
+    do { prev = detailTrail.pop(); } while (prev && !state.persons[prev]);
+    if (prev) showInDialog(prev); else closeDetail();
+  }
+  $('#btnDetailBack').addEventListener('click', detailBack);
+
   function openDetail(personId) {
     if (paneMode()) { selectPerson(personId); return; }
     mountDetail(false);
-    renderDetail(personId);
+    var cur = detailContent.dataset.personId;
+    if (!detailDialog.open) detailTrail = [];
+    else if (cur && cur !== personId) detailTrail.push(cur);
+    showInDialog(personId);
     if (!detailDialog.open) {
       detailDialog.showModal();
-      // Focus sur « Fermer » plutôt que sur le 1er bouton de la fiche (le
-      // « × Détacher » du 1er parent : un Entrée réflexe le détachait).
+      detailDialog.scrollTop = 0;
+      // Focus sur « Fermer » plutôt que sur le 1er bouton de la fiche.
       var closeBtn = $('#btnDetailClose');
       if (closeBtn) closeBtn.focus();
     }
@@ -1568,9 +1635,9 @@
     if (act === 'edit') {
       openPersonForm(p).then(function (updated) { if (updated) { renderDetail(personId); refreshAll(); proposeMatch(personId); } });
     } else if (act === 'center') {
-      closeDetail(); navigateTo(personId);
+      closeDetail(); viewInTree(personId);
     } else if (act === 'set-home') {
-      closeDetail(); setHome(personId);
+      closeDetail(); setHome(personId); switchView('tree');
     } else if (act === 'delete') {
       if (confirm('Supprimer ' + Store.fullName(p) + ' ? Cette action retire aussi ses liens de parenté (tu pourras annuler juste après).')) {
         withUndo('avant suppression', '🗑 ' + Store.fullName(p) + ' supprimé(e).', function () {
@@ -1613,8 +1680,14 @@
     if (rmBtn) { unlinkRelation(rmBtn.dataset.unlink, detailContent.dataset.personId, rmBtn.dataset.id); return; }
     var openBtn = e.target.closest('[data-open]');
     if (openBtn) {
-      if (paneMode()) selectPerson(openBtn.dataset.open);
-      else renderDetail(openBtn.dataset.open);
+      openDetail(openBtn.dataset.open);
+      return;
+    }
+    var relEdit = e.target.closest('[data-rel-edit]');
+    if (relEdit) {
+      var on = relEdit.parentNode.classList.toggle('editing');
+      relEdit.textContent = on ? 'Terminer' : 'Corriger un lien';
+      relEdit.setAttribute('aria-pressed', on ? 'true' : 'false');
       return;
     }
     var actBtn = e.target.closest('[data-act]');
@@ -1678,6 +1751,7 @@
     });
   }
   $('#btnChangeRoot').addEventListener('click', openGoTo);
+  $('#btnTreeSearch').addEventListener('click', openGoTo);
 
   // Menu « ⋯ » : se referme après un choix ou un clic ailleurs.
   var treeMenu = $('#treeMenu');
@@ -1935,7 +2009,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.8.2';
+  var APP_VERSION = '1.9.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
@@ -1999,6 +2073,28 @@
       });
     });
   }
+
+  // --- Bouton retour Android ------------------------------------------------
+
+  // Revient d'un cran : fenêtre, menu, onglet, personne précédente ; quitte
+  // l'app seulement depuis l'arbre, sans rien d'ouvert.
+  function goBackOnce() {
+    var dlg = topDialog();
+    if (dlg === detailDialog) { detailBack(); return true; }
+    if (dlg) {
+      if (dlg.id !== 'personDialog' || confirmLeaveForm()) dlg.close();
+      return true;
+    }
+    if (!$('#fanChartOverlay').classList.contains('hidden')) { closeFanChart(); return true; }
+    if (treeMenu.open) { treeMenu.removeAttribute('open'); return true; }
+    if (!isActive('tree')) { switchView('tree'); return true; }
+    if (rootHistory.length) { goBackRoot(); return true; }
+    return false;
+  }
+  var NativeApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (NativeApp) NativeApp.addListener('backButton', function () {
+    if (!goBackOnce()) NativeApp.exitApp();
+  });
 
   // --- Interface exposée à online.js -----------------------------------------
 

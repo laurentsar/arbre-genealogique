@@ -477,12 +477,13 @@
     // Cadrage : tout l'arbre s'il tient à une échelle LISIBLE ; sinon on garde
     // une échelle lisible (MIN_READABLE) cadrée sur la personne au centre
     // (box.focus) plutôt que de tout réduire jusqu'à des noms illisibles.
-    var MIN_READABLE = 0.55;
     function fit() {
       var rect = svg.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;   // vue masquée : on recadrera au retour
       var w = rect.width, h = rect.height;
-      var pad = 40;
+      var pad = w < 700 ? 24 : 40;
+      // Téléphone : échelle plus grande, les noms restent lisibles à bout de bras.
+      var MIN_READABLE = w < 700 ? 0.72 : 0.55;
       var s = Math.min((w - pad * 2) / box.width, (h - pad * 2) / box.height, 1);
       if (s >= MIN_READABLE || !box.focus) {
         s = Math.max(s, 0.15);

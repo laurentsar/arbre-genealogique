@@ -231,7 +231,7 @@ kbd {
 .tree-legend .dot-child { background: var(--line-child); }
 
 .tree-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--muted); text-align: center; padding: 20px; }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 
 .tree-node { cursor: pointer; }
 .tree-avatar { fill: var(--surface-2); stroke: var(--border); stroke-width: 2.5; }
@@ -346,9 +346,9 @@ input[type="search"], input[type="text"], select, textarea {
   width: 38px; height: 38px; border-radius: 50%;
   background: var(--surface-2); border: 1.5px solid var(--border);
   display: flex; align-items: center; justify-content: center;
-  font-size: 0.95rem; flex: 0 0 auto; overflow: hidden;
+  font-size: 0.95rem; flex: 0 0 auto;
 }
-.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .avatar.sexe-H { border-color: var(--male); }
 .avatar.sexe-F { border-color: var(--female); }
 /* Pictogramme ♂/♀ en médaillon, plutôt que la seule couleur de bordure
@@ -377,7 +377,8 @@ input[type="search"], input[type="text"], select, textarea {
 
 /* --- Réglages --- */
 #view-settings { padding: 14px; gap: 14px; overflow: auto; }
-.settings-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+.settings-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+#view-settings > * { flex: none; }
 .settings-card h2 { font-size: 1rem; margin: 0 0 6px; }
 .settings-card .muted { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
 .settings-danger { border-color: var(--danger); }
@@ -444,7 +445,7 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
 /* Puce accentuée pour l'âge : c'est la donnée la plus regardée d'un coup
    d'œil sur une fiche, elle doit ressortir plutôt que se fondre dans le
    texte gris environnant. */
-.chip-age {
+.chip.chip-age {
   cursor: default; font-size: 0.8rem; padding: 5px 12px; font-weight: 700;
   background: var(--accent); border-color: var(--accent); color: var(--on-accent);
 }
@@ -570,12 +571,40 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
    secondaires (discrets), suppression nettement à part (irréversible). */
 .detail-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .detail-actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
-.detail-actions-secondary { gap: 8px; }
-.detail-actions-secondary .btn { color: var(--muted); }
-.detail-actions-secondary .btn:hover { color: var(--text); }
-.detail-actions-danger { margin-top: 4px; padding-top: 10px; border-top: 1px dashed var(--border); }
-.detail-actions-danger .btn { opacity: 0.85; }
-.detail-actions-danger .btn:hover { opacity: 1; }
+.detail-actions-row .btn { flex: 1 1 140px; min-height: 44px; }
+.detail-more > summary { cursor: pointer; padding: 10px 2px; color: var(--accent-strong); font-weight: 600; }
+.detail-more button {
+  display: block; width: 100%; min-height: 44px; padding: 8px 4px; text-align: left;
+  background: none; border: none; border-top: 1px solid var(--border);
+  color: var(--text); font-size: 0.95rem; cursor: pointer;
+}
+.detail-more button:hover { color: var(--accent-strong); }
+.detail-more .detail-delete { color: var(--danger); font-weight: 600; }
+
+/* Relations : une ligne par personne. « Détacher » n'apparaît qu'après
+   « Corriger un lien », pour ne pas le toucher en ouvrant une fiche. */
+.rel-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.rel-open {
+  flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px;
+  background: none; border: none; color: var(--text); text-align: left; padding: 4px 0; cursor: pointer; font-size: 0.95rem;
+}
+.rel-open:hover .person-line-name { color: var(--accent-strong); }
+.rel-open .person-line-name, .rel-open .person-line-sub,
+.tree-peek .person-line-name, .tree-peek .person-line-sub { display: block; }
+.rel-go { color: var(--muted); font-size: 1.3rem; }
+.rel-unlink { display: none; color: var(--danger); border-color: var(--danger); min-height: 40px; }
+.editing .rel-unlink { display: inline-block; }
+.editing .rel-go { display: none; }
+.rel-edit { margin: 6px 0 8px; }
+.detail-core .chip-row { margin-top: 6px; }
+button.chip { font-family: inherit; }
+.detail-top { display: flex; justify-content: flex-end; gap: 10px; }
+.detail-top #btnDetailBack { margin-right: auto; }
+
+/* Bandeau de la personne au centre (mobile, voir plus bas). */
+.tree-peek { display: none; }
+.mob-only { display: none; }
+h2:focus { outline: none; }
 
 @media (min-width: 720px) {
   .form-grid { grid-template-columns: 1fr 1fr 1fr; }
@@ -608,7 +637,7 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
 /* Réglages : sections repliables. */
 .settings-group {
   border: 1px solid var(--border); border-radius: var(--radius);
-  background: var(--bg); margin-bottom: 14px;
+  background: var(--bg);
 }
 .settings-group > summary {
   cursor: pointer; list-style: none; user-select: none;
@@ -642,13 +671,6 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
 @media (min-width: 700px) {
   .nav-lbl { display: inline; margin-left: 5px; font-size: 0.78rem; }
   .person-nav-btn { width: auto !important; padding: 0 10px !important; border-radius: 16px !important; }
-}
-@media (max-width: 699px) {
-  /* Mobile : le fil d'Ariane passe sous les boutons. */
-  .tree-breadcrumb { order: 10; flex-basis: 100%; }
-  .gen-label, .mob-hide { display: none; }
-  .tree-toolbar { gap: 6px; padding: 6px 8px; }
-  .segmented button { padding: 6px 10px; }
 }
 @media (min-width: 900px) {
   /* Liste des personnes : largeur de lecture confortable sur grand écran. */
@@ -724,5 +746,75 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
 .photo-field .photo-preview { width: 64px; height: 64px; font-size: 1.5rem; }
 .photo-field-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .photo-pick { cursor: pointer; }
+.photo-field-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
 .photo-msg { font-size: 0.85rem; color: var(--muted, inherit); }
 .avatar.has-photo { background: var(--surface-2); }
+
+/* ===== Téléphone : cibles au doigt, une seule barre d'outils ===== */
+@media (max-width: 699px) {
+  .mob-only { display: inline-flex; }
+  .desk-only, .topbar .app-version, .tree-breadcrumb, .tree-legend,
+  #btnZoomIn, #btnZoomOut, .tree-info-btn,
+  .person-nav-btn[data-nav="wikitree"], .person-nav-btn[data-nav="geneanet"] { display: none !important; }
+
+  input[type="search"], input[type="text"], select, textarea { font-size: 16px; min-height: 44px; }
+  .btn { min-height: 44px; }
+  .btn-sm { min-height: 40px; font-size: 0.9rem; }
+  .chip-add, .chip-name { min-height: 40px; }
+  .person-line-sub, .settings-card .muted, .settings-group > summary .muted { font-size: 0.88rem; }
+  .bottombar button { padding: 8px 4px; font-size: 1.25rem; }
+  .bottombar button span { font-size: 0.82rem; }
+  .bottombar button span:first-child { font-size: 1.25rem; line-height: 1.2; }
+
+  /* Arbre */
+  .tree-main { position: relative; }
+  .tree-toolbar { flex-wrap: nowrap; gap: 4px; padding: 6px; }
+  .tree-toolbar .btn-icon { flex: none; width: 40px; min-width: 40px; height: 44px; padding: 0; }
+  .segmented { flex: 1 1 auto; }
+  .segmented button { flex: 1 1 auto; min-height: 44px; padding: 0 6px; font-size: 0.88rem; }
+  .gen-stepper {
+    position: absolute; left: 12px; bottom: 84px; z-index: 5;
+    background: var(--overlay); color: var(--text); padding-right: 0;
+  }
+  .gen-stepper .gen-label { order: 1; margin: 0 0 0 4px; }
+  .gen-stepper #btnGenPlus { order: 2; }
+  .btn-round { width: 46px; height: 46px; }
+  .tree-zoom-controls { right: 12px; bottom: 12px; }
+  .menu-pop button { min-height: 44px; }
+  .tree-peek:not([hidden]) {
+    flex: 0 0 72px; display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 14px;
+    background: var(--surface); color: var(--text); border: none; border-top: 1px solid var(--border);
+    text-align: left; cursor: pointer; font-size: 1rem;
+  }
+  .tree-peek .avatar { width: 44px; height: 44px; }
+  .tree-peek-go { flex: none; color: var(--accent-strong); font-weight: 600; font-size: 0.9rem; }
+
+  /* Liste */
+  .list-toolbar { display: flex; flex-direction: column; gap: 8px; }
+  .alpha-strip { gap: 6px; }
+  .alpha-strip button { width: 40px; height: 40px; font-size: 0.95rem; }
+  .person-nav-btn { width: 44px; height: 44px; }
+
+  /* Fiche, formulaire et sélecteur en plein écran */
+  #detailDialog[open], #personDialog[open], #pickerDialog[open] {
+    width: 100%; max-width: none; height: 100%; max-height: none; margin: 0;
+    border: none; border-radius: 0; padding: 0 16px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .detail-top {
+    position: sticky; top: 0; z-index: 2; margin: 0 -16px 8px; padding: 8px 12px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  #personDialog h2, #pickerDialog h2 { margin: 0; padding: max(16px, env(safe-area-inset-top)) 0 12px; }
+  #personDialog .dialog-actions, #pickerDialog .dialog-actions {
+    position: sticky; bottom: 0; z-index: 2; margin: 12px -16px 0; padding: 10px 16px;
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  #personDialog .dialog-actions .btn, #pickerDialog .dialog-actions .btn { flex: 1 1 0; }
+  #pickerDialog[open] { display: flex; flex-direction: column; }
+  #pickerDialog .picker-list { max-height: none; flex: 1 1 auto; }
+  #pickerDialog > h2, #pickerDialog > input, #pickerDialog > .dialog-actions { flex: none; }
+  .form-grid label { font-size: 0.9rem; }
+  .toast-wrap { bottom: 150px; }
+}

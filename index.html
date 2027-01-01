@@ -44,8 +44,8 @@
         <button id="btnTreeHome" class="btn btn-ghost btn-sm btn-icon" title="Revenir à la personne racine" aria-label="Revenir à la racine" disabled>🏠</button>
         <nav id="treeBreadcrumb" class="tree-breadcrumb" aria-label="Chemin de navigation"></nav>
         <div class="segmented" id="modeSwitch" role="group" aria-label="Type d'arbre">
-          <button data-mode="ancestors" class="active" title="Ascendants (parents, grands-parents…)">Asc<span class="mob-hide">endants</span></button>
-          <button data-mode="descendants" title="Descendants (enfants, petits-enfants…)">Desc<span class="mob-hide">endants</span></button>
+          <button data-mode="ancestors" class="active" title="Parents, grands-parents…">Ancêtres</button>
+          <button data-mode="descendants" title="Enfants, petits-enfants…">Descendants</button>
         </div>
         <div class="gen-stepper" role="group" aria-label="Nombre de générations affichées">
           <button id="btnGenMinus" class="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Une génération de moins" title="Une génération de moins">−</button>
@@ -54,12 +54,13 @@
           <span class="gen-label">gén.</span>
           <input id="genRange" type="range" min="1" max="7" value="4" hidden>
         </div>
+        <button id="btnTreeSearch" class="btn btn-ghost btn-sm btn-icon mob-only" type="button" aria-label="Rechercher une personne">🔎</button>
         <details class="menu" id="treeMenu">
           <summary class="btn btn-ghost btn-sm btn-icon" title="Plus d'actions" aria-label="Plus d'actions">⋯</summary>
           <div class="menu-pop" role="menu">
-            <button id="btnChangeRoot" type="button" role="menuitem">🔎 Aller à une personne… <kbd>Ctrl K</kbd></button>
+            <button id="btnChangeRoot" class="desk-only" type="button" role="menuitem">🔎 Aller à une personne… <kbd>Ctrl K</kbd></button>
             <button id="btnFanChart" type="button" role="menuitem" title="Vue en éventail, pensée pour l'impression (ascendants uniquement)">🖨 Éventail (impression)</button>
-            <button id="btnTreeHelp" type="button" role="menuitem">⌨ Raccourcis</button>
+            <button id="btnTreeHelp" class="desk-only" type="button" role="menuitem">⌨ Raccourcis</button>
           </div>
         </details>
       </div>
@@ -82,6 +83,8 @@
           <span class="legend-desktop">Clic : fiche · Double-clic : centrer</span>
         </details>
       </div>
+      <!-- Mobile : personne au centre de l'arbre, un toucher ouvre sa fiche. -->
+      <button id="treePeek" class="tree-peek" type="button" hidden></button>
     </div>
 
     <aside id="detailPane" class="detail-pane" aria-label="Fiche de la personne sélectionnée">
@@ -91,7 +94,7 @@
 
   <section id="view-list" class="view">
     <div class="list-toolbar">
-      <input id="searchInput" type="search" placeholder="Rechercher un nom, un lieu, une année, une note…" aria-label="Rechercher une personne">
+      <input id="searchInput" type="search" placeholder="Nom, lieu, année, note…" aria-label="Rechercher une personne">
       <button id="btnOnlineSearch" class="btn btn-sm" title="Rechercher dans la base généalogique libre WikiTree">🔍 Rechercher en ligne</button>
     </div>
     <div id="alphaStrip" class="alpha-strip" role="navigation" aria-label="Accès par lettre"></div>
@@ -201,8 +204,7 @@
 
 <dialog id="personDialog" class="app-dialog">
   <form id="personForm">
-    <h2 id="personFormTitle">Nouvelle personne</h2>
-    <button type="button" id="btnPasteGeneanet" class="btn btn-ghost btn-sm" style="margin-bottom:10px">📋 Coller depuis Geneanet</button>
+    <h2 id="personFormTitle" tabindex="-1" autofocus>Nouvelle personne</h2>
     <div class="photo-field">
       <span id="fPhotoPreview" class="avatar photo-preview" aria-hidden="true">📷</span>
       <div class="photo-field-actions">
@@ -210,6 +212,7 @@
           <input id="fPhotoFile" type="file" accept="image/*" hidden>
         </label>
         <button type="button" id="fPhotoRemove" class="btn btn-ghost btn-sm" hidden>Retirer</button>
+        <button type="button" id="btnPasteGeneanet" class="btn btn-ghost btn-sm">📋 Coller depuis Geneanet</button>
         <span id="fPhotoMsg" class="photo-msg" role="status"></span>
       </div>
     </div>
@@ -224,10 +227,10 @@
         </select>
       </label>
       <label class="check-inline"><input id="fDecede" type="checkbox"> Décédé(e)</label>
-      <label>Date de naissance<input id="fNaissanceDate" type="text" placeholder="JJ/MM/AAAA ou AAAA"></label>
+      <label>Date de naissance<input id="fNaissanceDate" type="text" placeholder="Date ou année" title="JJ/MM/AAAA, MM/AAAA ou AAAA"></label>
       <label>Lieu de naissance<input id="fNaissanceLieu" type="text"></label>
-      <label>Date de décès<input id="fDecesDate" type="text" placeholder="JJ/MM/AAAA ou AAAA"></label>
-      <label>Lieu de décès<input id="fDecesLieu" type="text"></label>
+      <label class="f-deces">Date de décès<input id="fDecesDate" type="text" placeholder="Date ou année" title="JJ/MM/AAAA, MM/AAAA ou AAAA"></label>
+      <label class="f-deces">Lieu de décès<input id="fDecesLieu" type="text"></label>
       <label class="span2">Notes<textarea id="fNotes" rows="3"></textarea></label>
     </div>
     <div class="dialog-actions">
@@ -248,10 +251,11 @@
 </dialog>
 
 <dialog id="detailDialog" class="app-dialog detail-dialog">
-  <div id="detailContent"></div>
-  <div class="dialog-actions">
+  <div class="detail-top">
+    <button type="button" id="btnDetailBack" class="btn btn-ghost" hidden>‹ Retour</button>
     <button type="button" id="btnDetailClose" class="btn btn-ghost">Fermer</button>
   </div>
+  <div id="detailContent"></div>
 </dialog>
 
 <dialog id="shortcutsDialog" class="app-dialog">
