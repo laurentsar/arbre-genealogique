@@ -25,6 +25,8 @@
   <button id="btnAddPerson" class="btn btn-accent" title="Ajouter une personne">+ Personne</button>
 </header>
 
+<div id="reviewBar" class="review-bar" role="status" hidden></div>
+
 <main id="views">
 
   <section id="view-tree" class="view active">
@@ -158,6 +160,14 @@
 
     <details class="settings-group" id="grpQuality" data-group="quality">
       <summary><span>🔎 Qualité de l'arbre</span><span class="muted">doublons, fiches incomplètes, correspondances en ligne</span></summary>
+
+      <div class="settings-card">
+        <h2>✨ Compléter tout seul</h2>
+        <p class="muted">Cherche les dates, lieux et parents manquants (INSEE, WikiTree) pendant que l'appli est ouverte. Tu valides chaque trouvaille. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées.</p>
+        <label class="check-inline review-toggle"><input id="autoFillOn" type="checkbox"> Recherche automatique</label>
+        <p id="autoFillStatus" class="muted"></p>
+        <button id="btnAutoFillNow" class="btn btn-sm" type="button" hidden>🔎 Relancer maintenant</button>
+      </div>
 
       <div class="settings-card">
         <h2>Suggestions</h2>
@@ -313,6 +323,11 @@
   </div>
 </dialog>
 
+<dialog id="reviewDialog" class="app-dialog" aria-label="Informations trouvées, à valider">
+  <button type="button" class="btn btn-ghost btn-sm review-close" data-act="close" aria-label="Fermer">✕</button>
+  <div id="reviewBody"></div>
+</dialog>
+
 <dialog id="onlineSearchDialog" class="app-dialog">
   <h2>Rechercher en ligne (WikiTree)</h2>
   <p class="muted">Base généalogique collaborative libre. Tape un nom (et éventuellement un prénom) — la recherche est globale. Tu peux fermer cette fenêtre : tu seras notifié du résultat.</p>
@@ -372,6 +387,7 @@
 <script src="fanchart.js"></script>
 <script src="app.js"></script>
 <script src="online.js"></script>
+<script src="autofill.js"></script>
 <!-- backend-config.js : présent seulement sur le build privé « famille » (gitignoré).
      Absent du build public (github.io) → chargé dynamiquement, onerror silencieux
      pour éviter un 404 en console. backend.js lit la config paresseusement (au moment

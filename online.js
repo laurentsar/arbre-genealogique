@@ -792,6 +792,8 @@
   $('#wtQuery').addEventListener('keydown', function (e) { if (e.key === 'Enter') triggerOnlineSearch(); });
   App.online = {
     completeFromWikiTree: completeFromWikiTree,
-    openOnlineSearch: openOnlineSearch
+    openOnlineSearch: openOnlineSearch,
+    rejectedKeysFor: rejectedKeysFor,
+    addRejected: addRejected
   };
 })();

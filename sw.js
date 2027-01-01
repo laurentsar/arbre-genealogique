@@ -6,13 +6,13 @@
  * version — Recharger » et n'active la nouvelle version qu'à la demande
  * (message SKIP_WAITING), pour ne jamais changer le code sous les pieds
  * d'une page ouverte. */
-const CACHE = 'genealogie-1.9.0';
+const CACHE = 'genealogie-1.10.0';
 // Doit rester aligné sur la liste des <script> d'index.html et sur les
 // assets de scripts/build-www.mjs (vérifié par tests/shell.test.mjs).
 const SHELL = [
   'index.html', 'styles.css',
   'util.js', 'store.js', 'gedcom.js', 'wikitree.js', 'insee.js', 'tree.js', 'fanchart.js',
-  'app.js', 'online.js', 'backend.js',
+  'app.js', 'online.js', 'autofill.js', 'backend.js',
   'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png'
 ];
 

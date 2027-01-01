@@ -2009,7 +2009,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.9.0';
+  var APP_VERSION = '1.10.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
@@ -2108,6 +2108,7 @@
     avatarHTML: avatarHTML,
     gainsHTML: gainsHTML,
     fieldGains: fieldGains,
+    withUndo: withUndo,
     // Recentre la vue sur une personne (après un import), sans toucher à la
     // racine persistée.
     showInTree: function (id) { viewRoot = id; rootHistory = []; updateNav(); },

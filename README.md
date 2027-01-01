@@ -54,6 +54,10 @@ utilise l'APK (requêtes natives) ou la page servie par HA.
   5 minutes, et systématiquement avant une suppression, une fusion, un import
   ou une réinitialisation — les 10 dernières sont restaurables. Les
   opérations lourdes proposent aussi « Annuler » juste après.
+- **Complétion automatique** (facultative) : cherche en tâche de fond les
+  dates, lieux et parents manquants (Fichier des décès INSEE, WikiTree) et les
+  range dans une file « À valider ». Uniquement pour les personnes décédées ou
+  nées il y a plus de 100 ans ; rien n'est ajouté sans accord.
 - **Recherche** insensible aux accents (nom, lieux, années, notes).
 - **Thème** clair / sombre / automatique, préférences d'affichage mémorisées,
   navigation au clavier dans l'arbre (Tab, Entrée, I).

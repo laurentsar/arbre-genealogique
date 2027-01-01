@@ -21,6 +21,7 @@ const assets = [
   'insee.js',
   'util.js',
   'online.js',
+  'autofill.js',
   'backend.js',
   'sw.js',
   'manifest.webmanifest',

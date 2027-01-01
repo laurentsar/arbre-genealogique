@@ -16,7 +16,17 @@
   // création — permet à l'appelant d'annuler la requête en cours (bouton
   // « Annuler » pendant une recherche lente) sans changer la forme de la
   // promesse renvoyée.
-  function get(params, onController) {
+  // Débit dépassé : WikiTree répond 200 avec [{ status: 'Limit exceeded.' }].
+  // À traiter comme une erreur, sinon on l'affiche comme « aucun résultat ».
+  function checkLimit(data) {
+    var block = Array.isArray(data) ? data[0] : data;
+    if (block && /limit exceeded/i.test(String(block.status))) throw new Error('WikiTree saturé — réessaie dans quelques minutes');
+    return data;
+  }
+
+  function get(params, onController) { return request(params, onController).then(checkLimit); }
+
+  function request(params, onController) {
     params.appId = APP_ID;
     params.format = 'json';
     var Cap = typeof window !== 'undefined' ? window.Capacitor : undefined;

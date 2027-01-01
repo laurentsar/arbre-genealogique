@@ -1030,6 +1030,7 @@
     unlinkSpouse: unlinkSpouse,
     unlinkChild: unlinkChild,
     findSimilar: findSimilar,
+    normalizeName: normalizeName,
     mergePersons: mergePersons,
     scanIssues: scanIssues,
     setParent: setParent,
