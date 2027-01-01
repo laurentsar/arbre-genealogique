@@ -120,6 +120,53 @@ test('Open Archives : acte converti, parents compris', () => {
   assert.equal(G.oaFields({}), null);
 });
 
+test('année de naissance estimée d’après la famille, avec marge', () => {
+  const { AutoFill: A } = ctx();
+  const ev = (d) => ({ date: d, lieu: '' });
+  const q = (id, b, parentIds = [], x = {}) => ({ id, prenom: 'Jean', nom: 'Martin', sexe: 'H', naissance: ev(b), deces: ev(''), decede: false, parentIds, unionIds: [], ...x });
+  const S = (...l) => ({ persons: Object.fromEntries(l.map((p) => [p.id, p])), unions: {}, rootId: null });
+  const now = Date.UTC(2027, 0, 1);
+  let s = S(q('e', '1900', ['p']), q('p', '', ['g']), q('g', ''));
+  let e = A.estimates(s);
+  assert.deepEqual(plain(e.p), { min: 1825, max: 1887, from: 1850, to: 1885 });
+  assert.deepEqual(plain(e.g), { min: 1750, max: 1874, from: 1800, to: 1870 });
+  assert.equal(e.e, undefined, 'année connue : pas d’estimation');
+  assert.equal(A.searchable(s.persons.p, now, e.p), true);
+  assert.equal(A.searchable(s.persons.p, now), false);
+  // Parent d'un enfant né en 1950 : peut-être vivant. 1941 : pas encore sûr (né au plus tard en 1928).
+  for (const y of ['1950', '1941']) { s = S(q('e', y, ['p']), q('p', '')); e = A.estimates(s); assert.equal(A.searchable(s.persons.p, now, e.p), false); }
+  s.persons.p.decede = true;
+  assert.equal(A.searchable(s.persons.p, now, A.estimates(s).p), true, 'décédé : cherché');
+  // Enfant sans date d'un parent né en 1900 : né jusqu'en 1975, jamais cherché.
+  s = S(q('e', '', ['p']), q('p', '1900')); assert.equal(A.searchable(s.persons.e, now, A.estimates(s).e), false);
+  // Conjoint sans date d'une personne née en 1850.
+  s = S(q('a', '1850'), q('b', '')); s.unions.u = { id: 'u', partnerIds: ['a', 'b'], childIds: [] };
+  assert.equal(A.estimates(s).b.max, 1910);
+  // Dates incohérentes, ou aucune famille datée : rien n'est conclu.
+  s = S(q('e1', '1700', ['p']), q('e2', '1900', ['p']), q('p', '')); assert.equal(A.estimates(s).p, undefined);
+  s = S(q('x', '')); assert.equal(A.estimates(s).x, undefined);
+});
+
+test('une fiche en échec ne bloque pas les suivantes', () => {
+  const { AutoFill: A } = ctx();
+  const a = P({ id: 'a' }), b = P({ id: 'b' }), s = { persons: { a, b }, unions: {}, rootId: null }, now = Date.UTC(2027, 0, 1);
+  const j = A.nextJob(s, {}, now, {}, {});
+  const k = A.nextJob(s, {}, now, {}, Object.fromEntries(A.sourcesFor(a).map((x) => [j.person.id + '|' + x, now + 1])));
+  assert.notEqual(k.person.id, j.person.id);
+});
+
+test('année estimée : candidat hors fourchette ou sans année écarté', () => {
+  const { AutoFill: A } = ctx();
+  const p = P({ naissance: { date: '', lieu: '' }, deces: { date: '', lieu: '' } }), est = { max: 1887, from: 1850, to: 1885 };
+  const f = (d) => ({ prenom: p.prenom, nom: p.nom, sexe: '?', naissance: { date: d, lieu: '' }, deces: { date: '', lieu: '' } });
+  assert.equal(A.confidence(p, f('1860-02-01'), est), 'estimee');
+  assert.equal(A.confidence(p, f('1886'), est), '');
+  assert.equal(A.confidence(p, f(''), est), '');
+  assert.equal(A.confidence(p, f('1860')), '');
+  assert.deepEqual(plain(A.pick(p, [{ ...f('1860'), wikitree: 'M-1' }], 'wt', [], est)[0].est), [1850, 1885]);
+  assert.deepEqual(plain(A.sourcesFor(p)), ['wt', 'wd']);
+});
+
 test('parent peut-être vivant jamais proposé', () => {
   const { AutoFill: A } = ctx();
   const q = (b, d = '') => ({ prenom: 'A', nom: 'B', naissance: { date: b, lieu: '' }, deces: { date: d, lieu: '' } });

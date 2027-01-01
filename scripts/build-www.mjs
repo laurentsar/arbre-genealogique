@@ -20,6 +20,7 @@ const assets = [
   'wikitree.js',
   'insee.js',
   'sources.js',
+  'orphans.js',
   'util.js',
   'online.js',
   'autofill.js',

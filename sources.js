@@ -143,7 +143,7 @@
   }
   function refs(e, props) { return props.map(function (p) { var v = claim(e, p); return v && v.id; }).filter(Boolean); }
 
-  function searchWikidata(p, birthYear, deathYear) {
+  function searchWikidata(p, birthYear, deathYear, est) {
     var norm = global.Store.normalizeName;
     return wd({ action: 'query', list: 'search', srsearch: p.prenom + ' ' + p.nom + ' haswbstatement:P31=Q5', srlimit: 8 }).then(function (r) {
       return entities(list(r.query && r.query.search).map(function (x) { return x.title; }), 'claims|labels');
@@ -151,8 +151,9 @@
       var good = Object.keys(es).map(function (k) { return es[k]; }).filter(function (e) {
         var n = norm(label(e)).split(' '), b = wdDate(claim(e, 'P569')).slice(0, 4), d = wdDate(claim(e, 'P570')).slice(0, 4);
         return n[0] === norm(p.prenom).split(' ')[0] && (' ' + n.join(' ')).slice(-norm(p.nom).length - 1) === ' ' + norm(p.nom) &&
-          ((birthYear && b === String(birthYear)) || (deathYear && d === String(deathYear)));
-      }).slice(0, 3);
+          ((birthYear && b === String(birthYear)) || (deathYear && d === String(deathYear)) ||
+            (!birthYear && !deathYear && est && +b >= est.from && +b <= est.to));
+      }).slice(0, 4); // 4 = trop d'homonymes, écarté par autofill.js
       if (!good.length) return [];
       var ids = [];
       good.forEach(function (e) { ids = ids.concat(refs(e, ['P22', 'P25', 'P19', 'P20'])); });

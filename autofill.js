@@ -3,7 +3,8 @@
    le Fichier des décès (INSEE), sur WikiTree, Open Archives (Belgique,
    Pays-Bas) et Wikidata, et range chaque trouvaille dans une file « À valider ». Rien n'est écrit dans l'arbre sans accord.
 
-   Vie privée : seules les personnes décédées, ou nées il y a plus de 100 ans,
+   Vie privée : seules les personnes décédées, ou nées il y a plus de 100 ans
+   (année connue, ou estimée avec marge d'après la famille),
    sont cherchées. Le nom d'une personne peut-être vivante ne part jamais.
    La recherche ne démarre qu'après activation explicite. Chargé APRÈS online.js. */
 (function (global) {
@@ -24,10 +25,64 @@
   function year(ev) { var m = ev && /^(\d{4})/.exec(ev.date || ''); return m ? +m[1] : 0; }
   function full(ev) { return !!(ev && /^\d{4}-\d{2}-\d{2}$/.test(ev.date || '')); }
 
-  function searchable(p, now) {
+  // Année de naissance possible de chaque personne, déduite de sa famille :
+  // enfants, parents, décès, mariages, de proche en proche dans tout l'arbre.
+  //  - `max` : au plus tard, marges très larges (parent à 13 ans, père à 75 ans,
+  //    60 ans d'écart dans un couple).
+  //    Seule cette borne décide qu'une personne est née il y a plus de 100 ans.
+  //  - `from`–`to` : fourchette habituelle (parent entre 15 et 50 ans), pour
+  //    l'affichage et le tri des homonymes.
+  function spread(state, young, old, couple) {
+    var R = {}, all = Store.allPersons(state), changed = true, unions = Object.keys(state.unions || {}).map(function (k) { return state.unions[k]; });
+    all.forEach(function (p) {
+      var b = year(p.naissance), d = year(p.deces);
+      R[p.id] = b ? [b, b, true] : d ? [d - 105, d, false] : [-Infinity, Infinity, false];
+    });
+    function limit(id, lo, hi) {
+      var r = R[id];
+      if (!r || r[2]) return; // année connue : jamais corrigée par une estimation
+      if (lo > r[0]) { r[0] = lo; changed = true; }
+      if (hi < r[1]) { r[1] = hi; changed = true; }
+    }
+    unions.forEach(function (u) {
+      var m = year({ date: u.dateDebut });
+      if (m) (u.partnerIds || []).forEach(function (id) { limit(id, m - 80, m - young); });
+    });
+    for (var turn = 0; changed && turn < 60; turn++) {
+      changed = false;
+      unions.forEach(function (u) {
+        var c = (u.partnerIds || []).filter(function (id) { return R[id]; });
+        c.forEach(function (a) { c.forEach(function (b) { if (a !== b) limit(a, R[b][0] - couple, R[b][1] + couple); }); });
+      });
+      all.forEach(function (p) {
+        (p.parentIds || []).forEach(function (pid) {
+          if (!R[pid] || !R[p.id]) return;
+          limit(pid, R[p.id][0] - old, R[p.id][1] - young);
+          limit(p.id, R[pid][0] + young, R[pid][1] + old);
+        });
+      });
+    }
+    return R;
+  }
+
+  function estimates(state) {
+    var wide = spread(state, 13, 75, 60), usual = spread(state, 15, 50, 25), out = {};
+    Store.allPersons(state).forEach(function (p) {
+      var w = wide[p.id], u = usual[p.id];
+      if (year(p.naissance) || w[0] > w[1]) return; // dates de la famille incohérentes : aucune conclusion
+      var e = { min: w[0], max: w[1] };
+      // Au-delà de 80 ans d'écart, la fourchette ne départage plus personne.
+      if (u[0] <= u[1] && u[1] - u[0] <= 80) { e.from = u[0]; e.to = u[1]; }
+      if (isFinite(e.min) || isFinite(e.max)) out[p.id] = e;
+    });
+    return out;
+  }
+
+  function searchable(p, now, est) {
     if (!p || !p.prenom || !p.nom) return false;
     var b = year(p.naissance), d = year(p.deces);
-    if (!b && !d) return false; // sans aucune année, impossible de départager des homonymes
+    // Sans aucune année, même estimée, impossible de départager des homonymes.
+    if (!b && !d) return !!(est && est.from && (p.decede || est.max <= new Date(now).getFullYear() - 100));
     return !!(p.decede || d || (b && b <= new Date(now).getFullYear() - 100));
   }
 
@@ -37,6 +92,8 @@
 
   function sourcesFor(p) {
     var out = [], d = year(p.deces), b = year(p.naissance);
+    // Année seulement estimée : INSEE et Open Archives exigent une année précise.
+    if (!b && !d) return ['wt', 'wd'];
     // Le fichier INSEE ne couvre que les décès depuis 1970.
     if (hasGap(p) && (!d || d >= 1970) && (!b || b >= 1860)) out.push('insee');
     if (!(p.parentIds || []).length || !p.photo || (!p.wikitree && hasGap(p))) out.push('wt');
@@ -52,7 +109,8 @@
 
   // Même personne ? '' = non ; 'forte' = date exacte, ou année et lieu ;
   // 'moyenne' = même nom et même année seulement.
-  function confidence(p, f) {
+  // 'estimee' = même nom, et naissance dans la fourchette estimée.
+  function confidence(p, f, est) {
     if (Store.normalizeName(p.nom) !== Store.normalizeName(f.nom)) return '';
     var a = Store.normalizeName(p.prenom).split(' '), c = Store.normalizeName(f.prenom).split(' ');
     if (!a[0] || a[0] !== c[0]) return '';
@@ -68,15 +126,20 @@
       sameYear = true;
       if (full(x) && full(y)) exact = true;
     });
-    if (bad || !sameYear) return '';
+    if (bad) return '';
+    if (!sameYear && est && est.from && !year(p.naissance) && !year(p.deces)) {
+      var fb = year(f.naissance);
+      return fb >= est.from && fb <= est.to ? 'estimee' : '';
+    }
+    if (!sameYear) return '';
     return exact || place ? 'forte' : 'moyenne';
   }
 
   // Candidats déjà complets (Open Archives, Wikidata) : même tri que les autres.
-  function pickReady(p, list, src, rejected) {
+  function pickReady(p, list, src, rejected, est) {
     var byKey = {};
     list.forEach(function (c) { byKey[c.key] = c; });
-    return pick(p, list.map(function (c) { return Object.assign({}, c.f, { id: c.key }); }), src, rejected).map(function (o) {
+    return pick(p, list.map(function (c) { return Object.assign({}, c.f, { id: c.key }); }), src, rejected, est).map(function (o) {
       var c = byKey[o.key];
       o.f = c.f; o.url = c.url; o.file = c.file || ''; o.parents = c.parents;
       return o;
@@ -91,13 +154,13 @@
   }
 
   // Retient les candidats présentables, les plus sûrs d'abord.
-  function pick(p, list, src, rejected) {
+  function pick(p, list, src, rejected, est) {
     var out = [];
     list.forEach(function (f) {
       var key = src === 'insee' ? 'insee:' + f.id : src === 'wt' ? f.wikitree : f.id;
       if (!key || key === 'insee:' || rejected.indexOf(key) !== -1) return;
-      var c = confidence(p, f);
-      if (c) out.push({ src: src, key: key, f: f, conf: c, parents: [] });
+      var c = confidence(p, f, est);
+      if (c) out.push({ src: src, key: key, f: f, conf: c, parents: [], est: c === 'estimee' ? [est.from, est.to] : undefined });
     });
     var strong = out.filter(function (o) { return o.conf === 'forte'; });
     if (strong.length) return strong.slice(0, MAX_CHOICES);
@@ -192,23 +255,26 @@
     return out;
   }
 
-  function nextJob(state, checked, now, blocked) {
-    var list = ordered(state);
+  // `skip` : fiches en échec (« id|source » -> heure), passées pour ne pas bloquer les suivantes.
+  function nextJob(state, checked, now, blocked, skip) {
+    var list = ordered(state), est = estimates(state);
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
-      if (!searchable(p, now)) continue;
+      var e = est[p.id];
+      if (!searchable(p, now, e)) continue;
       var c = checked[p.id] || {}, sig = signature(p), src = sourcesFor(p);
+      if (!year(p.naissance) && !year(p.deces)) sig += '|~' + e.from + '-' + e.to;
       for (var j = 0; j < src.length; j++) {
-        if (blocked[src[j]] > now) continue;
+        if (blocked[src[j]] > now || (skip && skip[p.id + '|' + src[j]] > now)) continue;
         if (c.s === sig && c[src[j]] && now - c[src[j]] < RECHECK) continue;
-        return { person: p, src: src[j], sig: sig };
+        return { person: p, src: src[j], sig: sig, est: e };
       }
     }
     return null;
   }
 
   global.AutoFill = {
-    searchable: searchable, sourcesFor: sourcesFor, confidence: confidence, pick: pick,
+    estimates: estimates, searchable: searchable, sourcesFor: sourcesFor, confidence: confidence, pick: pick,
     pickReady: pickReady, deadParent: deadParent, changes: changes, apply: apply, nextJob: nextJob, signature: signature
   };
 
@@ -250,7 +316,7 @@
       if (!p) return;
       var rejected = App.online.rejectedKeysFor(id);
       var props = mem.pending[id].filter(function (o) {
-        return rejected.indexOf(o.key) === -1 && !later[id + o.key] && confidence(p, o.f) && changes(p, o).length;
+        return rejected.indexOf(o.key) === -1 && !later[id + o.key] && confidence(p, o.f, o.est && { from: o.est[0], to: o.est[1] }) && changes(p, o).length;
       });
       // Une source après l'autre : les homonymes d'une même source sont des choix exclusifs.
       if (props.length) out.push({ person: p, prop: props[0], others: props.filter(function (o) { return o.src === props[0].src; }).length - 1 });
@@ -258,8 +324,21 @@
     return out;
   }
 
+  // Branches orphelines à raccrocher (calcul local, même recherche désactivée).
+  var orphRev = -1, orphList = [];
+  function orphanQueue() {
+    if (orphRev !== Store.getRevision()) { orphList = global.Orphans.matches(App.state, App.online.rejectedKeysFor); orphRev = Store.getRevision(); }
+    return orphList.map(function (l) {
+      var ok = l.filter(function (o) { return !later[o.drop + o.key]; });
+      // Passe les fusions qui donneraient un arbre incohérent (vérifié une fois).
+      while (ok.length && (ok[0].ok === undefined ? (ok[0].ok = global.Orphans.safe(App.state, ok[0].keep, ok[0].drop)) : ok[0].ok) === false) ok.shift();
+      return ok.length ? { orphan: ok[0], others: ok.filter(function (o) { return o.drop === ok[0].drop && o.ok !== false; }).length - 1 } : null;
+    }).filter(Boolean);
+  }
+  function toReview() { return (mem.on ? queue() : []).concat(orphanQueue()); }
+
   function renderBar() {
-    var n = mem.on ? queue().length : 0;
+    var n = toReview().length;
     if (mem.on === null && Object.keys(App.state.persons).length) {
       bar.innerHTML = '<span>✨ Compléter l’arbre tout seul ?</span><button type="button" class="btn btn-sm btn-accent" data-act="intro">Voir</button>';
       bar.hidden = false;
@@ -272,16 +351,29 @@
   function renderStatus(msg) {
     toggle.checked = !!mem.on;
     nowBtn.hidden = !mem.on;
+    var lost = global.Orphans.groups(App.state).slice(1), toLink = orphanQueue().length, orphBtn = $('#btnOrphans');
+    $('#orphanStatus').textContent = lost.length ? lost.reduce(function (n, g) { return n + g.length; }, 0) + ' fiche(s) sans lien avec l’arbre, en ' + lost.length + ' groupe(s). ' +
+      (toLink ? toLink + ' groupe(s) à rattacher, à valider.' : 'Aucune ressemblance fiable trouvée pour l’instant.') : 'Toutes les fiches sont reliées à l’arbre.';
+    orphBtn.hidden = !toLink;
     if (!mem.on) { statusEl.textContent = 'Désactivé : rien n’est cherché.'; return; }
     var all = Store.allPersons(App.state), now = Date.now();
-    var noYear = all.filter(function (p) { return !year(p.naissance) && !year(p.deces); }).length;
+    var est = estimates(App.state), noYear = 0, young = 0;
+    all.forEach(function (p) {
+      if (year(p.naissance) || year(p.deces)) return;
+      var e = est[p.id];
+      if (searchable(p, now, e)) return;
+      if (e && e.from && !p.decede) young++; else noYear++;
+    });
+    var down = ['insee', 'wt', 'oa', 'wd'].filter(function (s) { return blocked[s] > now; });
     var txt = msg || (mem.count >= DAILY_MAX && mem.day === today() ? 'Limite du jour atteinte, la suite demain.'
       : queue().length >= MAX_WAITING ? 'En pause : valide d’abord les fiches en attente.'
       : !nextJob(App.state, mem.checked, now, {}) ? 'Toutes les fiches cherchables sont vérifiées.'
-      : ['insee', 'wt', 'oa', 'wd'].some(function (s) { return blocked[s] > now; }) ? 'Une source ne répond pas, nouvel essai dans 30 min.'
+      : down.length ? down.map(function (s) { return SOURCES[s]; }).join(' et ') + (down.length > 1 ? ' ne répondent' : ' ne répond') + ' pas pour l’instant, nouvel essai dans ' +
+        Math.max(1, Math.ceil((Math.min.apply(null, down.map(function (s) { return blocked[s]; })) - now) / 60000)) + ' min.' + (down.length < 4 ? ' Les autres sources continuent.' : '')
       : 'Recherche en cours pendant que l’appli est ouverte.');
     statusEl.textContent = txt + ' ' + queue().length + ' à valider.' +
-      (noYear ? ' ' + noYear + ' fiche(s) sans aucune année : impossible de les chercher.' : '');
+      (noYear ? ' ' + noYear + ' fiche(s) sans année, même estimée : ajoute une date à un proche pour les débloquer.' : '') +
+      (young ? ' ' + young + ' fiche(s) sans date, peut-être vivantes : non cherchées.' : '');
   }
 
   function today() { return new Date().toISOString().slice(0, 10); }
@@ -291,7 +383,7 @@
     current = null;
     box.innerHTML = '<h2>✨ Compléter l’arbre tout seul</h2>' +
       '<p>L’appli cherche les dates, lieux, parents et photos qui manquent. Tu n’as plus qu’à valider : rien n’est ajouté sans ton accord.</p>' +
-      '<p class="muted">Pour chercher, elle envoie le nom et l’année de naissance ou de décès à quatre sites : le Fichier des décès (INSEE, via matchID), WikiTree, Open Archives (Belgique, Pays-Bas) et Wikidata. Seulement pour les personnes décédées ou nées il y a plus de 100 ans, jamais pour les autres.</p>' +
+      '<p class="muted">Pour chercher, elle envoie le nom et l’année de naissance ou de décès à quatre sites : le Fichier des décès (INSEE, via matchID), WikiTree, Open Archives (Belgique, Pays-Bas) et Wikidata. Seulement pour les personnes décédées ou nées il y a plus de 100 ans (sans date, l’appli l’estime avec marge d’après la famille), jamais pour les autres.</p>' +
       '<div class="dialog-actions"><button type="button" class="btn btn-ghost" data-act="off">Non merci</button>' +
       '<button type="button" class="btn btn-accent" data-act="on">Activer</button></div>';
     if (!dlg.open) dlg.showModal();
@@ -305,8 +397,33 @@
       x.deces && (x.deces.date || x.deces.lieu) ? 'décédé(e) ' + [U.formatDateFr(x.deces.date), x.deces.lieu].filter(Boolean).join(', ') : ''].filter(Boolean).join(' · ');
   }
 
+  var ORPHAN_CONF = { forte: '🟢 Très probable : même nom, et dates ou famille concordantes', moyenne: '🟠 À vérifier : même nom et un indice concordant',
+    nom: '🟠 À vérifier de près : même nom seulement, unique dans l’arbre' };
+  function family(id) {
+    return [['Parents', Store.getParents], ['Conjoint(s)', Store.getSpouses], ['Enfants', Store.getChildren]].map(function (k) {
+      var l = k[1](App.state, id).map(Store.fullName);
+      return l.length ? '<br><small>' + k[0] + ' : ' + escapeHtml(l.slice(0, 6).join(', ') + (l.length > 6 ? '…' : '')) + '</small>' : '';
+    }).join('');
+  }
+  function showOrphan(total) {
+    var o = current.orphan, keep = App.state.persons[o.keep], drop = App.state.persons[o.drop];
+    function side(title, p) {
+      return '<p class="muted review-side">' + title + '</p><div class="review-head">' + App.avatarHTML(p) + '<div><strong>' + escapeHtml(Store.fullName(p)) + '</strong>' +
+        '<div class="person-line-sub">' + (escapeHtml(dates(p)) || 'sans date') + family(p.id) + '</div></div></div>';
+    }
+    box.innerHTML = '<p class="muted review-count">' + total + ' à valider</p><h2>🧩 Est-ce la même personne ?</h2>' +
+      side('Fiche sans lien' + (o.size > 1 ? ' (groupe de ' + o.size + ' fiches)' : ''), drop) + side('Dans l’arbre', keep) +
+      '<p class="review-src"><strong>' + ORPHAN_CONF[o.conf] + '</strong>' +
+      (current.others > 0 ? '<br><span class="muted">' + current.others + ' autre(s) personne(s) possible(s)</span>' : '') + '</p>' +
+      '<p class="muted">Si oui, les deux fiches n’en font plus qu’une' + (o.size > 1 ? ' et tout le groupe rejoint l’arbre' : '') + '. Tu pourras annuler juste après.</p>' +
+      '<div class="dialog-actions review-actions"><button type="button" class="btn btn-ghost" data-act="later">Plus tard</button>' +
+      '<button type="button" class="btn" data-act="no">Pas la même</button>' +
+      '<button type="button" class="btn btn-accent" data-act="yes">✓ C’est la même</button></div>';
+  }
+
+  var onlyOrphans = false;
   function showNext() {
-    var q = queue();
+    var q = onlyOrphans ? orphanQueue() : toReview();
     if (!q.length) {
       current = null;
       if (dlg.open) { dlg.close(); App.toast('✓ Tout est validé.'); }
@@ -314,11 +431,12 @@
       return;
     }
     current = q[0];
+    if (current.orphan) { showOrphan(q.length); openReview(); return; }
     var p = current.person, o = current.prop;
     box.innerHTML = '<p class="muted review-count">' + q.length + ' à valider</p>' +
       '<div class="review-head">' + App.avatarHTML(p) + '<div><h2>' + escapeHtml(Store.fullName(p)) + '</h2>' +
       '<div class="person-line-sub">' + escapeHtml(dates(p)) + '</div></div></div>' +
-      '<p class="review-src"><strong>' + (o.conf === 'forte' ? '🟢 Très probable' : '🟠 À vérifier : même nom et même année') + '</strong><br>' +
+      '<p class="review-src"><strong>' + (o.conf === 'forte' ? '🟢 Très probable' : o.est ? '🟠 À vérifier de près : même nom, naissance estimée entre ' + (+o.est[0]) + ' et ' + (+o.est[1]) + ' d’après la famille' : '🟠 À vérifier : même nom et même année') + '</strong><br>' +
       '<span class="muted">Trouvé : ' + escapeHtml(Store.fullName(o.f) + ', ' + dates(o.f)) + '<br>Source : ' +
       escapeHtml(SOURCES[o.src] + (o.src === 'wt' ? ', profil ' + o.key : '')) +
       (current.others ? ' · ' + current.others + ' autre(s) personne(s) possible(s)' : '') + '</span></p>' +
@@ -330,6 +448,9 @@
       '<div class="dialog-actions review-actions"><button type="button" class="btn btn-ghost" data-act="later">Plus tard</button>' +
       '<button type="button" class="btn" data-act="no">Pas la bonne</button>' +
       '<button type="button" class="btn btn-accent" data-act="yes">✓ Valider</button></div>';
+    openReview();
+  }
+  function openReview() {
     if (!dlg.open) dlg.showModal();
     dlg.scrollTop = 0;
     renderBar();
@@ -339,7 +460,7 @@
 
   bar.addEventListener('click', function (e) {
     if (e.target.closest('[data-act="intro"]')) showIntro();
-    else if (e.target.closest('[data-act="open"]')) showNext();
+    else if (e.target.closest('[data-act="open"]')) { onlyOrphans = false; showNext(); }
   });
   dlg.addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
@@ -348,6 +469,17 @@
     if (act === 'on' || act === 'off') { dlg.close(); setOn(act === 'on'); return; }
     if (act === 'close') { dlg.close(); return; }
     if (!current) return;
+    if (current.orphan) {
+      var m = current.orphan;
+      if (act === 'later') later[m.drop + m.key] = true;
+      if (act === 'no') { App.online.addRejected(m.drop, m.key); orphRev = -1; }
+      if (act === 'yes') {
+        App.withUndo('avant rattachement', '✓ ' + Store.fullName(App.state.persons[m.keep]) + ' : fiches réunies.', function () { global.Orphans.merge(App.state, m.keep, m.drop); });
+        App.refreshAll();
+      }
+      showNext();
+      return;
+    }
     var id = current.person.id, o = current.prop;
     if (act === 'see') { App.openExternal(sourceUrl(o)); return; }
     if (act === 'zoom') { e.preventDefault(); App.openPhoto(o.photo, Store.fullName(o.f)); return; }
@@ -369,10 +501,12 @@
   });
   dlg.addEventListener('close', refreshUi);
   toggle.addEventListener('change', function () { setOn(toggle.checked); });
-  nowBtn.addEventListener('click', function () { blocked = { insee: 0, wt: 0, oa: 0, wd: 0 }; later = {}; refreshUi(); tick(); });
+  $('#btnOrphans').addEventListener('click', function () { onlyOrphans = true; later = {}; showNext(); });
+  nowBtn.addEventListener('click', function () { blocked = { insee: 0, wt: 0, oa: 0, wd: 0 }; fails = {}; skip = {}; later = {}; refreshUi(); tick(); });
 
   // --- Recherche en tâche de fond ---------------------------------------------
 
+  var fails = {}, skip = {};
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   // Miniature de la photo du profil. Sans photo, ou si elle ne se charge pas,
@@ -400,8 +534,8 @@
     }
     if (job.src === 'oa' || job.src === 'wd') {
       var S = global.GenSources, by = year(p.naissance), dy = year(p.deces), nowYear = new Date().getFullYear();
-      return (job.src === 'oa' ? S.searchOpenArchives(p, by, dy) : S.searchWikidata(p, by, dy)).then(function (l) {
-        var props = pickReady(p, l, job.src, rejected);
+      return (job.src === 'oa' ? S.searchOpenArchives(p, by, dy) : S.searchWikidata(p, by, dy, job.est)).then(function (l) {
+        var props = pickReady(p, l, job.src, rejected, job.est);
         return props.reduce(function (chain, o) {
           o.parents = o.parents.filter(function (q) { return deadParent(o.f, q, nowYear); });
           return chain.then(function () { return p.photo ? '' : thumb(o.file, S.getCommonsPhoto); }).then(function (img) { o.photo = img; });
@@ -412,7 +546,7 @@
     // Profil déjà relié : il ne manque que les parents.
     if (p.wikitree) found = Promise.resolve(rejected.indexOf(p.wikitree) !== -1 ? [] : [{ src: 'wt', key: p.wikitree, conf: 'forte', parents: [], f: {
       prenom: p.prenom, nom: p.nom, sexe: p.sexe, naissance: Object.assign({}, p.naissance), deces: Object.assign({}, p.deces), decede: p.decede, wikitree: p.wikitree, notes: '' } }]);
-    else found = global.WikiTree.search(p.prenom, p.nom, 50).then(function (l) { return pick(p, l.map(global.WikiTree.toFields), 'wt', rejected); });
+    else found = global.WikiTree.search(p.prenom, p.nom, 50).then(function (l) { return pick(p, l.map(global.WikiTree.toFields), 'wt', rejected, job.est); });
     return found.then(function (props) {
       return props.reduce(function (chain, o) {
         return chain.then(function () { return wait(1500); }).then(function () { return details(o.key); }).then(function (x) {
@@ -427,7 +561,7 @@
     if (busy || !mem.on || document.hidden || navigator.onLine === false) return;
     if (mem.day !== today()) { mem.day = today(); mem.count = 0; }
     if (mem.count >= DAILY_MAX || queue().length >= MAX_WAITING) return;
-    var job = nextJob(App.state, mem.checked, Date.now(), blocked);
+    var job = nextJob(App.state, mem.checked, Date.now(), blocked, skip);
     if (!job) return;
     busy = true; mem.count++;
     var id = job.person.id;
@@ -435,6 +569,7 @@
       var c = mem.checked[id];
       if (!c || c.s !== job.sig) c = mem.checked[id] = { s: job.sig };
       c[job.src] = Date.now();
+      fails[job.src] = 0;
       props.forEach(function (o) {
         var old = (mem.pending[id] || []).filter(function (x) { return x.key === o.key; })[0];
         if (old && old.no) o.no = old.no;
@@ -442,7 +577,11 @@
       mem.pending[id] = (mem.pending[id] || []).filter(function (o) { return o.src !== job.src; }).concat(props);
       if (!mem.pending[id].length) delete mem.pending[id];
     }, function () {
-      blocked[job.src] = Date.now() + BACKOFF; // panne, hors ligne, limite : fiche non marquée, réessayée plus tard
+      // Panne, hors ligne, limite : fiche non marquée, réessayée plus tard.
+      // Coup isolé : courte pause ; échecs de suite : on laisse la source tranquille.
+      var n = fails[job.src] = (fails[job.src] || 0) + 1;
+      blocked[job.src] = Date.now() + (n < 3 ? n * 3 * 60000 : BACKOFF);
+      skip[id + '|' + job.src] = Date.now() + 6 * 3600000;
     }).then(function () {
       // Fiches supprimées : rien à garder.
       [mem.checked, mem.pending].forEach(function (m) { Object.keys(m).forEach(function (k) { if (!App.state.persons[k]) delete m[k]; }); });

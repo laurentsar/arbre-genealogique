@@ -852,3 +852,5 @@ h2:focus { outline: none; }
 .photo-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; touch-action: none; overflow: hidden; }
 .photo-stage img { max-width: 100%; max-height: 100%; min-width: min(100%, 320px); object-fit: contain; user-select: none; -webkit-user-drag: none; will-change: transform; }
 .photo-caption { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; text-align: center; color: #fff; text-shadow: 0 1px 4px #000; pointer-events: none; }
+
+.review-side { margin: 12px 0 4px; }

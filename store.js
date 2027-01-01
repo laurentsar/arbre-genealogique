@@ -680,6 +680,14 @@
   // Fusionne deux fiches DÉJÀ dans l'arbre : `dropId` est absorbée par `keepId`
   // (champs complétés, relations reportées, unions dédoublonnées), puis supprimée.
   function mergePersons(state, keepId, dropId) {
+    if (keepId === dropId || !state.persons[keepId] || !state.persons[dropId]) return;
+    mergeInto(state, keepId, dropId);
+    save(state);
+  }
+  // Même chose sans enregistrer (essai sur une copie, fusions en série).
+  // `all` : reporte tous les parents, même au-delà de deux (l'appelant réunit
+  // ensuite les homonymes, ou refuse la fusion).
+  function mergeInto(state, keepId, dropId, all) {
     if (keepId === dropId) return;
     var keep = state.persons[keepId], drop = state.persons[dropId];
     if (!keep || !drop) return;
@@ -689,10 +697,15 @@
     if (keep.sexe === '?' && drop.sexe && drop.sexe !== '?') keep.sexe = drop.sexe;
     keep.naissance = keep.naissance || { date: '', lieu: '' };
     keep.deces = keep.deces || { date: '', lieu: '' };
-    fillBlank(keep.naissance, 'date', drop.naissance && drop.naissance.date);
+    // « 1898 » est complété par « 1898-02-03 » (même date, plus précise).
+    ['naissance', 'deces'].forEach(function (k) {
+      var a = keep[k].date || '', b = (drop[k] && drop[k].date) || '';
+      if (b.length > a.length && b.indexOf(a) === 0) keep[k].date = b;
+    });
     fillBlank(keep.naissance, 'lieu', drop.naissance && drop.naissance.lieu);
-    fillBlank(keep.deces, 'date', drop.deces && drop.deces.date);
     fillBlank(keep.deces, 'lieu', drop.deces && drop.deces.lieu);
+    fillBlank(keep, 'photo', drop.photo);
+    fillBlank(keep, 'wikitree', drop.wikitree);
     if (!keep.decede && drop.decede) keep.decede = true;
     if (drop.notes && (keep.notes || '').indexOf(drop.notes) === -1) {
       keep.notes = keep.notes ? keep.notes + '\n' + drop.notes : drop.notes;
@@ -700,8 +713,25 @@
 
     function uniq(a) { return a.filter(function (x, i) { return x != null && a.indexOf(x) === i; }); }
 
+    // Les parents de la fiche absorbée ne doivent pas se perdre : reportés là où
+    // la fiche conservée n'en a pas (jamais deux pères, ni plus de deux parents).
+    keep.parentIds = keep.parentIds || [];
+    (drop.parentIds || []).forEach(function (pid) {
+      var q = state.persons[pid];
+      if (!q || pid === keepId || keep.parentIds.indexOf(pid) !== -1) return;
+      var clash = keep.parentIds.length >= 2 || keep.parentIds.some(function (x) {
+        var y = state.persons[x];
+        return y && y.sexe === q.sexe && q.sexe && q.sexe !== '?';
+      });
+      if (all || !clash) keep.parentIds.push(pid);
+    });
+
     Object.keys(state.unions).forEach(function (uidKey) {
-      var u = state.unions[uidKey];
+      var u = state.unions[uidKey], had = u.childIds.indexOf(dropId) !== -1 && u.childIds.indexOf(keepId) === -1;
+      // Parents non retenus : leur union ne garde pas la personne comme enfant.
+      if (had && u.partnerIds.length && !u.partnerIds.some(function (x) { return x === dropId || keep.parentIds.indexOf(x) !== -1; })) {
+        u.childIds = u.childIds.filter(function (x) { return x !== dropId; });
+      }
       u.partnerIds = uniq(u.partnerIds.map(function (x) { return x === dropId ? keepId : x; }));
       u.childIds = uniq(u.childIds.map(function (x) { return x === dropId ? keepId : x; }));
       u.childIds = u.childIds.filter(function (c) { return u.partnerIds.indexOf(c) === -1; });
@@ -742,7 +772,6 @@
       });
     });
     if (state.rootId === dropId) state.rootId = keepId;
-    save(state);
   }
 
   // Passe l'arbre au crible et remonte des pistes d'amélioration :
@@ -1032,6 +1061,8 @@
     findSimilar: findSimilar,
     normalizeName: normalizeName,
     mergePersons: mergePersons,
+    mergeInto: mergeInto,
+    matchScore: matchScore,
     scanIssues: scanIssues,
     setParent: setParent,
     mergeGedcom: mergeGedcom,

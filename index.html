@@ -163,10 +163,14 @@
 
       <div class="settings-card">
         <h2>✨ Compléter tout seul</h2>
-        <p class="muted">Cherche les dates, lieux, parents et photos manquants (INSEE, WikiTree, Open Archives pour la Belgique et les Pays-Bas, Wikidata) pendant que l'appli est ouverte. Tu valides chaque trouvaille. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées.</p>
+        <p class="muted">Cherche les dates, lieux, parents et photos manquants (INSEE, WikiTree, Open Archives pour la Belgique et les Pays-Bas, Wikidata) pendant que l'appli est ouverte. Tu valides chaque trouvaille. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées ; sans date, l'année est estimée d'après la famille.</p>
         <label class="check-inline review-toggle"><input id="autoFillOn" type="checkbox"> Recherche automatique</label>
         <p id="autoFillStatus" class="muted"></p>
         <button id="btnAutoFillNow" class="btn btn-sm" type="button" hidden>🔎 Relancer maintenant</button>
+        <h3>🧩 Fiches sans lien avec l'arbre</h3>
+        <p class="muted">Cherche si ces fiches existent déjà dans l'arbre, pour les réunir. Tout se passe sur ton appareil.</p>
+        <p id="orphanStatus" class="muted" role="status"></p>
+        <button id="btnOrphans" class="btn btn-accent" type="button" hidden>🧩 Rattacher</button>
       </div>
 
       <div class="settings-card">
@@ -394,6 +398,7 @@
 <script src="fanchart.js"></script>
 <script src="app.js"></script>
 <script src="online.js"></script>
+<script src="orphans.js"></script>
 <script src="autofill.js"></script>
 <!-- backend-config.js : présent seulement sur le build privé « famille » (gitignoré).
      Absent du build public (github.io) → chargé dynamiquement, onerror silencieux

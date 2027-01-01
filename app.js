@@ -74,6 +74,10 @@
       var birthTxt = [p.naissance.date ? formatDateFr(p.naissance.date) : '', p.naissance.lieu ? 'à ' + p.naissance.lieu : ''].filter(Boolean).join(' ');
       chips.push('<span class="chip chip-fact">🎂 ' + accord(p, 'Né') + ' ' + escapeHtml(birthTxt) + '</span>');
     }
+    if (!(p.naissance && p.naissance.date) && window.AutoFill) {
+      var est = window.AutoFill.estimates(state)[p.id];
+      if (est && est.from) chips.push('<span class="chip chip-fact" title="Déduit des dates de la famille, non enregistré">🎂 Estimé : entre ' + est.from + ' et ' + est.to + '</span>');
+    }
     if (p.decede || (p.deces && (p.deces.date || p.deces.lieu))) {
       var deathTxt = [p.deces.date ? formatDateFr(p.deces.date) : '', p.deces.lieu ? 'à ' + p.deces.lieu : ''].filter(Boolean).join(' ');
       chips.push('<span class="chip chip-fact">✝ ' + accord(p, 'Décédé') + ' ' + escapeHtml(deathTxt) + '</span>');
@@ -2088,7 +2092,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.11.0';
+  var APP_VERSION = '1.12.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
