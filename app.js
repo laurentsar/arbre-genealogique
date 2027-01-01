@@ -2092,7 +2092,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.12.0';
+  var APP_VERSION = '1.13.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 

@@ -14,7 +14,7 @@
   var KEY = 'genealogie:autofill:v1'; // propre à l'appareil, jamais exporté ni synchronisé
   var DAY = 86400000;
   var RECHECK = 30 * DAY;       // une fiche inchangée n'est revérifiée qu'après 30 jours
-  var DAILY_MAX = 200;          // recherches par jour : sources gratuites, à ménager
+  var DAILY_MAX = 400;          // recherches par jour : sources gratuites, à ménager
   var PAUSE = 4000;             // entre deux recherches
   var BACKOFF = 30 * 60000;     // source en panne ou saturée : on la laisse tranquille
   var MAX_WAITING = 40;         // fiches en attente : au-delà, on laisse l'utilisateur valider d'abord
@@ -256,8 +256,8 @@
   }
 
   // `skip` : fiches en échec (« id|source » -> heure), passées pour ne pas bloquer les suivantes.
-  function nextJob(state, checked, now, blocked, skip) {
-    var list = ordered(state), est = estimates(state);
+  function nextJob(state, checked, now, blocked, skip, known) {
+    var list = ordered(state), est = known || estimates(state);
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
       var e = est[p.id];
@@ -337,8 +337,10 @@
   }
   function toReview() { return (mem.on ? queue() : []).concat(orphanQueue()); }
 
+  var TITLE = document.title;
   function renderBar() {
     var n = toReview().length;
+    document.title = (n ? '(' + n + ') ' : '') + TITLE;
     if (mem.on === null && Object.keys(App.state.persons).length) {
       bar.innerHTML = '<span>✨ Compléter l’arbre tout seul ?</span><button type="button" class="btn btn-sm btn-accent" data-act="intro">Voir</button>';
       bar.hidden = false;
@@ -346,6 +348,12 @@
       bar.innerHTML = '<span>✨ ' + n + ' fiche' + (n > 1 ? 's' : '') + ' à valider</span><button type="button" class="btn btn-sm btn-accent" data-act="open">Valider</button>';
       bar.hidden = false;
     } else bar.hidden = true;
+  }
+
+  var estRev = -1, estState = null, estCache = null;
+  function estNow() {
+    if (estState !== App.state || estRev !== Store.getRevision()) { estCache = estimates(App.state); estState = App.state; estRev = Store.getRevision(); }
+    return estCache;
   }
 
   function renderStatus(msg) {
@@ -357,7 +365,7 @@
     orphBtn.hidden = !toLink;
     if (!mem.on) { statusEl.textContent = 'Désactivé : rien n’est cherché.'; return; }
     var all = Store.allPersons(App.state), now = Date.now();
-    var est = estimates(App.state), noYear = 0, young = 0;
+    var est = estNow(), noYear = 0, young = 0;
     all.forEach(function (p) {
       if (year(p.naissance) || year(p.deces)) return;
       var e = est[p.id];
@@ -367,10 +375,10 @@
     var down = ['insee', 'wt', 'oa', 'wd'].filter(function (s) { return blocked[s] > now; });
     var txt = msg || (mem.count >= DAILY_MAX && mem.day === today() ? 'Limite du jour atteinte, la suite demain.'
       : queue().length >= MAX_WAITING ? 'En pause : valide d’abord les fiches en attente.'
-      : !nextJob(App.state, mem.checked, now, {}) ? 'Toutes les fiches cherchables sont vérifiées.'
+      : !nextJob(App.state, mem.checked, now, {}, null, est) ? 'Toutes les fiches cherchables sont vérifiées.'
       : down.length ? down.map(function (s) { return SOURCES[s]; }).join(' et ') + (down.length > 1 ? ' ne répondent' : ' ne répond') + ' pas pour l’instant, nouvel essai dans ' +
         Math.max(1, Math.ceil((Math.min.apply(null, down.map(function (s) { return blocked[s]; })) - now) / 60000)) + ' min.' + (down.length < 4 ? ' Les autres sources continuent.' : '')
-      : 'Recherche en cours pendant que l’appli est ouverte.');
+      : !owner && asked ? 'La recherche tourne déjà dans un autre onglet.' : 'Recherche en cours, même dans un onglet en arrière-plan.');
     statusEl.textContent = txt + ' ' + queue().length + ' à valider.' +
       (noYear ? ' ' + noYear + ' fiche(s) sans année, même estimée : ajoute une date à un proche pour les débloquer.' : '') +
       (young ? ' ' + young + ' fiche(s) sans date, peut-être vivantes : non cherchées.' : '');
@@ -456,7 +464,10 @@
     renderBar();
   }
 
-  function setOn(v) { mem.on = v; persist(); refreshUi(); if (v) tick(); }
+  function setOn(v) {
+    mem.on = v; persist(); refreshUi();
+    if (v) tick();
+  }
 
   bar.addEventListener('click', function (e) {
     if (e.target.closest('[data-act="intro"]')) showIntro();
@@ -507,7 +518,48 @@
   // --- Recherche en tâche de fond ---------------------------------------------
 
   var fails = {}, skip = {};
-  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  // Minuteries : dans un onglet en arrière-plan, le navigateur ralentit
+  // setTimeout (jusqu'à une fois par minute), mais pas les « workers ». Un petit
+  // worker donne donc la cadence ; setTimeout reste en secours.
+  var alarms = [];
+  function ring(a) {
+    var i = alarms.indexOf(a);
+    if (i !== -1) { alarms.splice(i, 1); a.fn(); } // une seule fois, par le premier des deux
+  }
+  function wakeUp() { alarms.filter(function (a) { return a.at <= Date.now(); }).forEach(ring); }
+  function after(ms, fn) {
+    var a = { at: Date.now() + ms, fn: fn };
+    alarms.push(a);
+    setTimeout(function () { ring(a); }, ms);
+  }
+  function wait(ms) { return new Promise(function (r) { after(ms, r); }); }
+
+  var lastBeat = 0;
+  function startClock() {
+    try {
+      var clock = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},1000)'], { type: 'text/javascript' })));
+      clock.onmessage = function () {
+        if (!document.hidden) return; // à l'écran, les minuteries normales suffisent
+        wakeUp();
+        if (Date.now() - lastBeat > 30000) { lastBeat = Date.now(); renderBar(); tick(); }
+      };
+    } catch (e) { /* worker refusé : recherche plus lente en arrière-plan */ }
+  }
+
+  // Un seul onglet cherche à la fois. Le verrou évite aussi que le navigateur
+  // mette l'onglet en sommeil. Absent sans https : on s'en passe.
+  var owner = !(global.navigator && navigator.locks), asked = false;
+  function takeLock() {
+    if (owner || asked) return;
+    asked = true;
+    navigator.locks.request('genealogie-recherche', function () {
+      owner = true;
+      // Un autre onglet a pu avancer entre-temps : repartir de son état.
+      try { Object.assign(mem, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+      refreshUi(); tick();
+      return new Promise(function () {}); // gardé jusqu'à la fermeture de l'onglet
+    }).catch(function () { owner = true; });
+  }
 
   // Miniature de la photo du profil. Sans photo, ou si elle ne se charge pas,
   // la proposition reste valable : on rend simplement ''.
@@ -558,10 +610,11 @@
   }
 
   function tick() {
-    if (busy || !mem.on || document.hidden || navigator.onLine === false) return;
+    if (busy || !mem.on || navigator.onLine === false) return;
+    if (!owner) { takeLock(); return; }
     if (mem.day !== today()) { mem.day = today(); mem.count = 0; }
     if (mem.count >= DAILY_MAX || queue().length >= MAX_WAITING) return;
-    var job = nextJob(App.state, mem.checked, Date.now(), blocked, skip);
+    var job = nextJob(App.state, mem.checked, Date.now(), blocked, skip, estNow());
     if (!job) return;
     busy = true; mem.count++;
     var id = job.person.id;
@@ -588,12 +641,13 @@
       busy = false;
       persist();
       refreshUi();
-      setTimeout(tick, PAUSE);
+      after(PAUSE, tick);
     });
   }
 
   refreshUi();
   setTimeout(tick, 3000);
+  startClock();
   setInterval(function () { renderBar(); tick(); }, 30000); // nouvelles fiches, retour du réseau, lendemain
   document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
 })(typeof window !== 'undefined' ? window : globalThis);
