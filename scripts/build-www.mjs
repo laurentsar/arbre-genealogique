@@ -19,6 +19,7 @@ const assets = [
   'fanchart.js',
   'wikitree.js',
   'insee.js',
+  'sources.js',
   'util.js',
   'online.js',
   'autofill.js',

@@ -9,7 +9,7 @@
   var FIELDS = [
     'Id', 'Name', 'FirstName', 'RealName', 'LastNameAtBirth', 'LastNameCurrent',
     'Gender', 'BirthDate', 'DeathDate', 'BirthLocation', 'DeathLocation',
-    'IsLiving', 'Father', 'Mother'
+    'IsLiving', 'Father', 'Mother', 'PhotoData'
   ].join(',');
 
   // onController(ctrl), s'il est fourni, reçoit un objet { abort() } dès sa
@@ -164,7 +164,40 @@
     });
   }
 
+  // Chemin de la photo principale d'un profil (« /photo.php/… »), ou ''.
+  // Jamais pour une personne vivante ; tout autre format d'adresse est refusé.
+  var PHOTO_PATH = /^\/photo\.php\/[A-Za-z0-9_\/%.,()'-]+\.(jpe?g|png|webp|gif)$/i;
+  function photoPath(p) {
+    // `path` = image d'origine ; `url` n'est qu'une vignette de 75 px.
+    var d = p && !p.IsLiving && p.PhotoData, u = d && (d.path || d.url);
+    return typeof u === 'string' && PHOTO_PATH.test(u) && u.indexOf('..') === -1 ? u : '';
+  }
+
+  // Télécharge une photo ; renvoie un Blob image.
+  function getPhoto(path) {
+    var Cap = typeof window !== 'undefined' ? window.Capacitor : undefined;
+    if (Cap && Cap.isNativePlatform && Cap.isNativePlatform() && Cap.Plugins && Cap.Plugins.CapacitorHttp) {
+      return Cap.Plugins.CapacitorHttp.get({
+        url: 'https://www.wikitree.com' + path, responseType: 'blob', connectTimeout: 8000, readTimeout: 12000
+      }).then(function (res) {
+        if (res.status !== 200 || typeof res.data !== 'string') throw new Error('Photo HTTP ' + res.status);
+        var bin = atob(res.data.replace(/\s/g, '')), bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes]);
+      });
+    }
+    // Navigateur : WikiTree n'autorise pas la lecture directe, seul le relais HA le permet.
+    var url = global.GenUtil && global.GenUtil.haProxyUrl('wikitree_photo', 'path=' + encodeURIComponent(path));
+    if (!url) return Promise.reject(new Error('Photo inaccessible depuis le navigateur'));
+    return fetch(url, { credentials: 'omit' }).then(function (r) {
+      if (!r.ok) throw new Error('Photo HTTP ' + r.status);
+      return r.blob();
+    });
+  }
+
   global.WikiTree = {
+    photoPath: photoPath,
+    getPhoto: getPhoto,
     search: search,
     getRelatives: getRelatives,
     toFields: toFields

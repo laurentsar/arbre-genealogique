@@ -1136,24 +1136,34 @@
   // --- Formulaire personne (créer / modifier) --------------------------
 
   // Photo -> miniature carrée JPEG (recadrage centré, 192 px, ~10 Ko).
+  // Taille maximale d'une photo enregistrée : nette en plein écran, sans
+  // remplir la mémoire de l'appareil (environ 5 Mo pour tout l'arbre) —
+  // on réduit quand l'arbre contient déjà beaucoup de photos.
+  function photoSize() {
+    var used = Store.allPersons(state).reduce(function (n, p) { return n + (p.photo || '').length; }, 0);
+    return used < 1500000 ? 560 : used < 2600000 ? 360 : 192;
+  }
+
   function photoThumb(file) {
-    var SIZE = 192;
+    var MAX = photoSize();
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
         try {
-          var s = Math.min(img.naturalWidth, img.naturalHeight);
-          if (!s) throw new Error('vide');
+          var w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h) throw new Error('vide');
+          // Photo gardée entière (le rond des vignettes la recadre à
+          // l'affichage) ; jamais agrandie, ce qui la rendrait floue.
+          var k = Math.min(1, MAX / Math.max(w, h));
           var c = document.createElement('canvas');
-          c.width = c.height = SIZE;
+          c.width = Math.max(1, Math.round(w * k));
+          c.height = Math.max(1, Math.round(h * k));
           var ctx = c.getContext('2d');
           ctx.fillStyle = '#fff';
-          ctx.fillRect(0, 0, SIZE, SIZE);
-          // Visage souvent dans le haut d'un portrait : recadrage décalé vers le haut
-          var sx = (img.naturalWidth - s) / 2;
-          var sy = img.naturalHeight > img.naturalWidth ? (img.naturalHeight - s) * 0.25 : (img.naturalHeight - s) / 2;
-          ctx.drawImage(img, sx, sy, s, s, 0, 0, SIZE, SIZE);
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, c.width, c.height);
           var out = U.validPhoto(c.toDataURL('image/jpeg', 0.82));
           if (!out) throw new Error('conversion');
           resolve(out);
@@ -1433,7 +1443,9 @@
     var children = Store.getChildren(state, personId);
     var siblings = Store.getSiblings(state, personId);
 
-    var html = '<div class="detail-header">' + avatarHTML(p) +
+    var big = U.validPhoto(p.photo);
+    var html = '<div class="detail-header">' +
+      (big ? '<button type="button" class="photo-open" data-photo aria-label="Agrandir la photo">' + avatarHTML(p) + '</button>' : avatarHTML(p)) +
       '<div class="detail-header-info"><p class="detail-name">' + escapeHtml(Store.fullName(p)) +
       (p.wikitree ? ' <span class="detail-badge" title="Liée à un profil WikiTree">🔗 WikiTree</span>' : '') +
       '</p><div class="chip-row detail-chips">' + detailHeaderChips(p) + '</div></div></div>';
@@ -1484,6 +1496,9 @@
         '<button type="button" data-act="complete-online">🔎 Compléter avec WikiTree</button>' +
         '<button type="button" data-act="open-geneanet">🌐 Chercher sur Geneanet</button>' +
         '<button type="button" data-act="open-antenati">🇮🇹 Chercher sur Antenati</button>' +
+        window.GenSources.links(p).map(function (l) {
+          return '<button type="button" data-act="open-link" data-link="' + l.id + '">' + escapeHtml(l.label) + '</button>';
+        }).join('') +
         '<button type="button" data-act="find-duplicates">🔗 Chercher un doublon dans l’arbre</button>' +
         '<button type="button" data-act="set-home">🏠 Définir comme racine</button>' +
         '<button type="button" class="detail-delete" data-act="delete">🗑 Supprimer cette personne</button>' +
@@ -1493,6 +1508,66 @@
     detailContent.innerHTML = html;
     detailContent.dataset.personId = personId;
   }
+
+  // --- Photo en plein écran : pincer, molette ou double appui pour zoomer --------
+
+  var photoDlg = $('#photoDialog'), photoStage = $('#photoStage'), photoBig = $('#photoBig');
+  var pz = { k: 1, x: 0, y: 0 }, pts = {}, pzMoved = false, lastTap = 0;
+  function drawPhoto() {
+    // L'image ne peut pas sortir de l'écran.
+    var mx = Math.max(0, (photoBig.offsetWidth * pz.k - photoStage.clientWidth) / 2);
+    var my = Math.max(0, (photoBig.offsetHeight * pz.k - photoStage.clientHeight) / 2);
+    pz.x = Math.max(-mx, Math.min(mx, pz.x)); pz.y = Math.max(-my, Math.min(my, pz.y));
+    photoBig.style.transform = 'translate(' + pz.x + 'px,' + pz.y + 'px) scale(' + pz.k + ')';
+  }
+  // Zoom autour du point (cx, cy) de l'écran : il reste sous le doigt.
+  function zoomPhoto(k, cx, cy) {
+    k = Math.max(1, Math.min(6, k));
+    var r = photoStage.getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
+    pz.x = ox - (ox - pz.x) * k / pz.k; pz.y = oy - (oy - pz.y) * k / pz.k; pz.k = k;
+    drawPhoto();
+  }
+  function openPhoto(src, caption) {
+    src = U.validPhoto(src);
+    if (!src) return;
+    photoBig.src = src;
+    photoBig.alt = caption || '';
+    $('#photoCaption').textContent = caption || '';
+    pz = { k: 1, x: 0, y: 0 }; pts = {}; photoBig.style.transform = '';
+    photoDlg.showModal();
+  }
+  photoStage.addEventListener('pointerdown', function (e) {
+    if (!Object.keys(pts).length) pzMoved = false;
+    pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+    try { photoStage.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  photoStage.addEventListener('pointermove', function (e) {
+    var a = pts[e.pointerId];
+    if (!a) return;
+    var ids = Object.keys(pts), b = ids.length > 1 ? pts[ids.filter(function (i) { return +i !== e.pointerId; })[0]] : null;
+    var now = { x: e.clientX, y: e.clientY };
+    if (Math.hypot(now.x - a.x, now.y - a.y) > 3) pzMoved = true;
+    if (b) {
+      var d0 = Math.hypot(a.x - b.x, a.y - b.y), d1 = Math.hypot(now.x - b.x, now.y - b.y);
+      if (d0 > 0) zoomPhoto(pz.k * d1 / d0, (now.x + b.x) / 2, (now.y + b.y) / 2);
+      pzMoved = true;
+    } else { pz.x += now.x - a.x; pz.y += now.y - a.y; drawPhoto(); }
+    pts[e.pointerId] = now;
+  });
+  function photoUp(e) {
+    if (!pts[e.pointerId]) return;
+    delete pts[e.pointerId];
+    if (e.type !== 'pointerup' || pzMoved || Object.keys(pts).length) return;
+    if (Date.now() - lastTap < 320) { lastTap = 0; zoomPhoto(pz.k > 1 ? 1 : 2.5, e.clientX, e.clientY); } else lastTap = Date.now();
+  }
+  photoStage.addEventListener('pointerup', photoUp);
+  photoStage.addEventListener('pointercancel', photoUp);
+  photoStage.addEventListener('wheel', function (e) { e.preventDefault(); zoomPhoto(pz.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY); }, { passive: false });
+  $('#photoClose').addEventListener('click', function () { photoDlg.close(); });
+  detailContent.addEventListener('click', function (e) {
+    var p = e.target.closest('[data-photo]') && state.persons[detailContent.dataset.personId];
+    if (p) openPhoto(p.photo, Store.fullName(p));
+  });
 
   // Fiches parcourues dans la fenêtre (parent, enfant…), pour « Retour ».
   var detailTrail = [];
@@ -1660,6 +1735,10 @@
       openGeneanetForPerson(p);
     } else if (act === 'open-antenati') {
       openAntenatiForPerson(p);
+    } else if (act === 'open-link') {
+      // `sexe` porte ici l'identifiant du lien (voir l'écouteur de la fiche)
+      var link = window.GenSources.links(p).filter(function (l) { return l.id === sexe; })[0];
+      if (link) { openExternal(link.url); showSplitScreenTipOnce(); }
     }
   }
 
@@ -1691,7 +1770,7 @@
       return;
     }
     var actBtn = e.target.closest('[data-act]');
-    if (actBtn) handleDetailAction(actBtn.dataset.act, detailContent.dataset.personId, actBtn.dataset.sexe || null);
+    if (actBtn) handleDetailAction(actBtn.dataset.act, detailContent.dataset.personId, actBtn.dataset.link || actBtn.dataset.sexe || null);
   });
   $('#btnDetailClose').addEventListener('click', closeDetail);
 
@@ -2009,7 +2088,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.10.0';
+  var APP_VERSION = '1.11.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
@@ -2109,6 +2188,8 @@
     gainsHTML: gainsHTML,
     fieldGains: fieldGains,
     withUndo: withUndo,
+    photoThumb: photoThumb,
+    openPhoto: openPhoto,
     // Recentre la vue sur une personne (après un import), sans toucher à la
     // racine persistée.
     showInTree: function (id) { viewRoot = id; rootHistory = []; updateNav(); },

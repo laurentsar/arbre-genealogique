@@ -1,7 +1,7 @@
 /* autofill.js — complète l'arbre tout seul, l'utilisateur ne fait que valider.
-   En tâche de fond, cherche ce qui manque (dates, lieux, sexe, parents) dans
-   le Fichier des décès (INSEE) et sur WikiTree, et range chaque trouvaille
-   dans une file « À valider ». Rien n'est écrit dans l'arbre sans accord.
+   En tâche de fond, cherche ce qui manque (dates, lieux, sexe, parents, photo) dans
+   le Fichier des décès (INSEE), sur WikiTree, Open Archives (Belgique,
+   Pays-Bas) et Wikidata, et range chaque trouvaille dans une file « À valider ». Rien n'est écrit dans l'arbre sans accord.
 
    Vie privée : seules les personnes décédées, ou nées il y a plus de 100 ans,
    sont cherchées. Le nom d'une personne peut-être vivante ne part jamais.
@@ -13,9 +13,10 @@
   var KEY = 'genealogie:autofill:v1'; // propre à l'appareil, jamais exporté ni synchronisé
   var DAY = 86400000;
   var RECHECK = 30 * DAY;       // une fiche inchangée n'est revérifiée qu'après 30 jours
-  var DAILY_MAX = 80;           // recherches par jour : sources gratuites, à ménager
+  var DAILY_MAX = 200;          // recherches par jour : sources gratuites, à ménager
   var PAUSE = 4000;             // entre deux recherches
   var BACKOFF = 30 * 60000;     // source en panne ou saturée : on la laisse tranquille
+  var MAX_WAITING = 40;         // fiches en attente : au-delà, on laisse l'utilisateur valider d'abord
   var MAX_CHOICES = 3;          // au-delà, homonymes indépartageables : rien n'est proposé
 
   // --- Règles (fonctions pures, testées dans tests/autofill.test.mjs) --------
@@ -38,7 +39,9 @@
     var out = [], d = year(p.deces), b = year(p.naissance);
     // Le fichier INSEE ne couvre que les décès depuis 1970.
     if (hasGap(p) && (!d || d >= 1970) && (!b || b >= 1860)) out.push('insee');
-    if (!(p.parentIds || []).length || (!p.wikitree && hasGap(p))) out.push('wt');
+    if (!(p.parentIds || []).length || !p.photo || (!p.wikitree && hasGap(p))) out.push('wt');
+    if (!(p.parentIds || []).length || hasGap(p)) out.push('oa');
+    if (!(p.parentIds || []).length || !p.photo || hasGap(p)) out.push('wd');
     return out;
   }
 
@@ -69,11 +72,29 @@
     return exact || place ? 'forte' : 'moyenne';
   }
 
+  // Candidats déjà complets (Open Archives, Wikidata) : même tri que les autres.
+  function pickReady(p, list, src, rejected) {
+    var byKey = {};
+    list.forEach(function (c) { byKey[c.key] = c; });
+    return pick(p, list.map(function (c) { return Object.assign({}, c.f, { id: c.key }); }), src, rejected).map(function (o) {
+      var c = byKey[o.key];
+      o.f = c.f; o.url = c.url; o.file = c.file || ''; o.parents = c.parents;
+      return o;
+    });
+  }
+
+  // Parent trouvé, présentable seulement s'il est sûrement décédé.
+  function deadParent(child, q, nowYear) {
+    if (!q.prenom || !q.nom) return false;
+    var b = year(q.naissance), cb = year(child.naissance);
+    return !!(year(q.deces) || (b && b <= nowYear - 100) || (!b && cb && cb <= nowYear - 90));
+  }
+
   // Retient les candidats présentables, les plus sûrs d'abord.
   function pick(p, list, src, rejected) {
     var out = [];
     list.forEach(function (f) {
-      var key = src === 'insee' ? 'insee:' + f.id : f.wikitree;
+      var key = src === 'insee' ? 'insee:' + f.id : src === 'wt' ? f.wikitree : f.id;
       if (!key || key === 'insee:' || rejected.indexOf(key) !== -1) return;
       var c = confidence(p, f);
       if (c) out.push({ src: src, key: key, f: f, conf: c, parents: [] });
@@ -101,6 +122,7 @@
       add('parent.' + i, q.sexe === 'F' ? 'Mère' : q.sexe === 'H' ? 'Père' : 'Parent',
         Store.fullName(q) + (b || d ? ' (' + (b || '?') + '–' + (d || '?') + ')' : ''));
     });
+    if (!p.photo && U.validPhoto(prop.photo)) add('photo', 'Photo', 'Est-ce bien son portrait ?');
     // Informations décochées lors d'une validation : ne pas les reproposer.
     return out.filter(function (c) { return (prop.no || []).indexOf(c.id) === -1; });
   }
@@ -125,6 +147,7 @@
     wanted.forEach(function (c) {
       var k = c.id.split('.');
       if (k[0] === 'sexe') p.sexe = f.sexe;
+      else if (k[0] === 'photo') p.photo = prop.photo;
       else if (k[0] === 'parent') {
         var q = prop.parents[+k[1]];
         // Déjà dans l'arbre (même profil, ou même nom et même année) : on relie, sans doublon.
@@ -186,7 +209,7 @@
 
   global.AutoFill = {
     searchable: searchable, sourcesFor: sourcesFor, confidence: confidence, pick: pick,
-    changes: changes, apply: apply, nextJob: nextJob, signature: signature
+    pickReady: pickReady, deadParent: deadParent, changes: changes, apply: apply, nextJob: nextJob, signature: signature
   };
 
   // --- Interface -------------------------------------------------------------
@@ -199,9 +222,24 @@
 
   var mem = { on: null, checked: {}, pending: {}, day: '', count: 0 };
   try { Object.assign(mem, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+  // v3 : photos, et deux sources de plus. Repasser une fois sur WikiTree, et
+  // redemander l'accord : il ne valait que pour les sources annoncées alors.
+  if (mem.v !== 3) {
+    Object.keys(mem.checked).forEach(function (k) { delete mem.checked[k].wt; });
+    if (mem.on) mem.on = null;
+    mem.v = 3;
+  }
+  // Propositions déjà traitées aux lancements précédents : libérer la place (photos).
+  Object.keys(mem.pending).forEach(function (id) {
+    var p = App.state.persons[id];
+    mem.pending[id] = p ? mem.pending[id].filter(function (o) {
+      return App.online.rejectedKeysFor(id).indexOf(o.key) === -1 && changes(p, o).length;
+    }) : [];
+    if (!mem.pending[id].length) delete mem.pending[id];
+  });
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) {} }
 
-  var blocked = { insee: 0, wt: 0 }, later = {}, busy = false, current = null;
+  var blocked = { insee: 0, wt: 0, oa: 0, wd: 0 }, later = {}, busy = false, current = null;
 
   // File visible. Recalculée à partir de l'arbre : une proposition déjà
   // appliquée n'apporte plus rien et disparaît ; si l'on annule, elle revient.
@@ -238,8 +276,9 @@
     var all = Store.allPersons(App.state), now = Date.now();
     var noYear = all.filter(function (p) { return !year(p.naissance) && !year(p.deces); }).length;
     var txt = msg || (mem.count >= DAILY_MAX && mem.day === today() ? 'Limite du jour atteinte, la suite demain.'
+      : queue().length >= MAX_WAITING ? 'En pause : valide d’abord les fiches en attente.'
       : !nextJob(App.state, mem.checked, now, {}) ? 'Toutes les fiches cherchables sont vérifiées.'
-      : blocked.insee > now || blocked.wt > now ? 'Une source ne répond pas, nouvel essai dans 30 min.'
+      : ['insee', 'wt', 'oa', 'wd'].some(function (s) { return blocked[s] > now; }) ? 'Une source ne répond pas, nouvel essai dans 30 min.'
       : 'Recherche en cours pendant que l’appli est ouverte.');
     statusEl.textContent = txt + ' ' + queue().length + ' à valider.' +
       (noYear ? ' ' + noYear + ' fiche(s) sans aucune année : impossible de les chercher.' : '');
@@ -251,12 +290,15 @@
   function showIntro() {
     current = null;
     box.innerHTML = '<h2>✨ Compléter l’arbre tout seul</h2>' +
-      '<p>L’appli cherche les dates, lieux et parents qui manquent. Tu n’as plus qu’à valider : rien n’est ajouté sans ton accord.</p>' +
-      '<p class="muted">Pour chercher, elle envoie le nom et l’année de naissance au Fichier des décès (INSEE, via matchID) et à WikiTree. Seulement pour les personnes décédées ou nées il y a plus de 100 ans, jamais pour les autres.</p>' +
+      '<p>L’appli cherche les dates, lieux, parents et photos qui manquent. Tu n’as plus qu’à valider : rien n’est ajouté sans ton accord.</p>' +
+      '<p class="muted">Pour chercher, elle envoie le nom et l’année de naissance ou de décès à quatre sites : le Fichier des décès (INSEE, via matchID), WikiTree, Open Archives (Belgique, Pays-Bas) et Wikidata. Seulement pour les personnes décédées ou nées il y a plus de 100 ans, jamais pour les autres.</p>' +
       '<div class="dialog-actions"><button type="button" class="btn btn-ghost" data-act="off">Non merci</button>' +
       '<button type="button" class="btn btn-accent" data-act="on">Activer</button></div>';
     if (!dlg.open) dlg.showModal();
   }
+
+  var SOURCES = { insee: 'Fichier des décès (INSEE)', wt: 'WikiTree', oa: 'Open Archives (Belgique, Pays-Bas)', wd: 'Wikidata' };
+  function sourceUrl(o) { return o.src === 'wt' ? 'https://www.wikitree.com/wiki/' + encodeURIComponent(o.key) : o.url || ''; }
 
   function dates(x) {
     return [x.naissance && (x.naissance.date || x.naissance.lieu) ? 'né(e) ' + [U.formatDateFr(x.naissance.date), x.naissance.lieu].filter(Boolean).join(', ') : '',
@@ -278,12 +320,13 @@
       '<div class="person-line-sub">' + escapeHtml(dates(p)) + '</div></div></div>' +
       '<p class="review-src"><strong>' + (o.conf === 'forte' ? '🟢 Très probable' : '🟠 À vérifier : même nom et même année') + '</strong><br>' +
       '<span class="muted">Trouvé : ' + escapeHtml(Store.fullName(o.f) + ', ' + dates(o.f)) + '<br>Source : ' +
-      (o.src === 'insee' ? 'Fichier des décès (INSEE)' : 'WikiTree, profil ' + escapeHtml(o.key)) +
+      escapeHtml(SOURCES[o.src] + (o.src === 'wt' ? ', profil ' + o.key : '')) +
       (current.others ? ' · ' + current.others + ' autre(s) personne(s) possible(s)' : '') + '</span></p>' +
       '<div class="review-changes">' + changes(p, o).map(function (c) {
-        return '<label><input type="checkbox" checked value="' + escapeHtml(c.id) + '"><span><small>' + escapeHtml(c.label) + '</small>' + escapeHtml(c.value) + '</span></label>';
+        return '<label><input type="checkbox" checked value="' + escapeHtml(c.id) + '">' +
+          (c.id === 'photo' ? '<button type="button" class="photo-open" data-act="zoom" aria-label="Agrandir la photo"><img class="review-photo" alt="Photo trouvée" src="' + U.validPhoto(o.photo) + '"></button>' : '') + '<span><small>' + escapeHtml(c.label) + '</small>' + escapeHtml(c.value) + '</span></label>';
       }).join('') + '</div>' +
-      (o.src === 'wt' ? '<button type="button" class="btn btn-ghost btn-sm" data-act="see">Voir le profil WikiTree ↗</button>' : '') +
+      (sourceUrl(o) ? '<button type="button" class="btn btn-ghost btn-sm" data-act="see">Voir la source ↗</button>' : '') +
       '<div class="dialog-actions review-actions"><button type="button" class="btn btn-ghost" data-act="later">Plus tard</button>' +
       '<button type="button" class="btn" data-act="no">Pas la bonne</button>' +
       '<button type="button" class="btn btn-accent" data-act="yes">✓ Valider</button></div>';
@@ -306,7 +349,8 @@
     if (act === 'close') { dlg.close(); return; }
     if (!current) return;
     var id = current.person.id, o = current.prop;
-    if (act === 'see') { App.openExternal('https://www.wikitree.com/wiki/' + encodeURIComponent(o.key)); return; }
+    if (act === 'see') { App.openExternal(sourceUrl(o)); return; }
+    if (act === 'zoom') { e.preventDefault(); App.openPhoto(o.photo, Store.fullName(o.f)); return; }
     if (act === 'later') later[id + o.key] = true;
     if (act === 'no') App.online.addRejected(id, o.key);
     if (act === 'yes') {
@@ -325,18 +369,27 @@
   });
   dlg.addEventListener('close', refreshUi);
   toggle.addEventListener('change', function () { setOn(toggle.checked); });
-  nowBtn.addEventListener('click', function () { blocked = { insee: 0, wt: 0 }; later = {}; refreshUi(); tick(); });
+  nowBtn.addEventListener('click', function () { blocked = { insee: 0, wt: 0, oa: 0, wd: 0 }; later = {}; refreshUi(); tick(); });
 
   // --- Recherche en tâche de fond ---------------------------------------------
 
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
-  function parentsOf(key) {
+  // Miniature de la photo du profil. Sans photo, ou si elle ne se charge pas,
+  // la proposition reste valable : on rend simplement ''.
+  function thumb(path, load) {
+    if (!path) return Promise.resolve('');
+    return Promise.race([load(path).then(App.photoThumb), wait(25000).then(function () { return ''; })])
+      .catch(function () { return ''; });
+  }
+
+  function details(key) {
     return global.WikiTree.getRelatives(key).then(function (rel) {
-      return [rel.parents[rel.fatherId], rel.parents[rel.motherId]].filter(function (x) { return x && x.Name; })
+      var parents = [rel.parents[rel.fatherId], rel.parents[rel.motherId]].filter(function (x) { return x && x.Name; })
         .map(global.WikiTree.toFields)
         // Un parent peut-être vivant n'est pas importé.
         .filter(function (f) { return f.nom && (f.decede || (year(f.naissance) && year(f.naissance) <= new Date().getFullYear() - 100)); });
+      return { parents: parents, path: global.WikiTree.photoPath(rel.person) };
     });
   }
 
@@ -345,15 +398,27 @@
     if (job.src === 'insee') {
       return global.InseeDeces.search(p.prenom, p.nom, year(p.naissance) || '').then(function (l) { return pick(p, l, 'insee', rejected); });
     }
-    var needParents = !(p.parentIds || []).length, found;
+    if (job.src === 'oa' || job.src === 'wd') {
+      var S = global.GenSources, by = year(p.naissance), dy = year(p.deces), nowYear = new Date().getFullYear();
+      return (job.src === 'oa' ? S.searchOpenArchives(p, by, dy) : S.searchWikidata(p, by, dy)).then(function (l) {
+        var props = pickReady(p, l, job.src, rejected);
+        return props.reduce(function (chain, o) {
+          o.parents = o.parents.filter(function (q) { return deadParent(o.f, q, nowYear); });
+          return chain.then(function () { return p.photo ? '' : thumb(o.file, S.getCommonsPhoto); }).then(function (img) { o.photo = img; });
+        }, Promise.resolve()).then(function () { return props; });
+      });
+    }
+    var found;
     // Profil déjà relié : il ne manque que les parents.
     if (p.wikitree) found = Promise.resolve(rejected.indexOf(p.wikitree) !== -1 ? [] : [{ src: 'wt', key: p.wikitree, conf: 'forte', parents: [], f: {
       prenom: p.prenom, nom: p.nom, sexe: p.sexe, naissance: Object.assign({}, p.naissance), deces: Object.assign({}, p.deces), decede: p.decede, wikitree: p.wikitree, notes: '' } }]);
     else found = global.WikiTree.search(p.prenom, p.nom, 50).then(function (l) { return pick(p, l.map(global.WikiTree.toFields), 'wt', rejected); });
     return found.then(function (props) {
-      if (!needParents) return props;
       return props.reduce(function (chain, o) {
-        return chain.then(function () { return wait(1500); }).then(function () { return parentsOf(o.key); }).then(function (l) { o.parents = l; });
+        return chain.then(function () { return wait(1500); }).then(function () { return details(o.key); }).then(function (x) {
+          o.parents = x.parents;
+          return p.photo ? '' : thumb(x.path, global.WikiTree.getPhoto);
+        }).then(function (img) { o.photo = img; });
       }, Promise.resolve()).then(function () { return props; });
     });
   }
@@ -361,7 +426,7 @@
   function tick() {
     if (busy || !mem.on || document.hidden || navigator.onLine === false) return;
     if (mem.day !== today()) { mem.day = today(); mem.count = 0; }
-    if (mem.count >= DAILY_MAX) return;
+    if (mem.count >= DAILY_MAX || queue().length >= MAX_WAITING) return;
     var job = nextJob(App.state, mem.checked, Date.now(), blocked);
     if (!job) return;
     busy = true; mem.count++;

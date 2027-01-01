@@ -841,3 +841,14 @@ h2:focus { outline: none; }
 .review-changes small { display: block; color: var(--muted); }
 .review-actions { flex-wrap: wrap; }
 .review-actions .btn { min-height: 44px; flex: 1 1 auto; }
+.review-photo { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+
+/* --- Photo agrandie --- */
+.photo-open { padding: 0; border: 0; background: none; color: inherit; cursor: zoom-in; border-radius: 50%; flex: 0 0 auto; font: inherit; }
+.avatar img, .review-photo, .photo-preview img { object-position: 50% 25%; }
+.detail-header .photo-open .avatar { width: 92px; height: 92px; }
+.photo-dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: rgba(0, 0, 0, 0.94); overflow: hidden; }
+.photo-dialog .review-close { top: max(10px, env(safe-area-inset-top)); z-index: 2; min-width: 44px; min-height: 44px; }
+.photo-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; touch-action: none; overflow: hidden; }
+.photo-stage img { max-width: 100%; max-height: 100%; min-width: min(100%, 320px); object-fit: contain; user-select: none; -webkit-user-drag: none; will-change: transform; }
+.photo-caption { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; text-align: center; color: #fff; text-shadow: 0 1px 4px #000; pointer-events: none; }

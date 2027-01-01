@@ -55,7 +55,7 @@ utilise l'APK (requêtes natives) ou la page servie par HA.
   ou une réinitialisation — les 10 dernières sont restaurables. Les
   opérations lourdes proposent aussi « Annuler » juste après.
 - **Complétion automatique** (facultative) : cherche en tâche de fond les
-  dates, lieux et parents manquants (Fichier des décès INSEE, WikiTree) et les
+  dates, lieux, parents et photos manquants (Fichier des décès INSEE, WikiTree, Open Archives, Wikidata) et les
   range dans une file « À valider ». Uniquement pour les personnes décédées ou
   nées il y a plus de 100 ans ; rien n'est ajouté sans accord.
 - **Recherche** insensible aux accents (nom, lieux, années, notes).
@@ -83,6 +83,8 @@ python3 -m http.server 8000
 | `tree.js`, `fanchart.js` | Rendu SVG de l'arbre et de l'éventail |
 | `app.js` | Contrôleur principal (vues, fiche, formulaires, réglages) |
 | `online.js` | Recherche en ligne (WikiTree, Fichier des décès INSEE) |
+| `autofill.js` | Complétion automatique : recherche en tâche de fond, file « À valider » |
+| `sources.js` | Open Archives (Belgique, Pays-Bas), Wikidata, liens de recherche pré-remplis |
 | `wikitree.js`, `insee.js` | Accès réseau aux deux sources |
 | `backend.js` | Synchronisation chiffrée facultative |
 

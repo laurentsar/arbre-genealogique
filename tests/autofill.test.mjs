@@ -20,8 +20,8 @@ test('une personne peut-être vivante n’est jamais cherchée', () => {
 
 test('INSEE ignoré pour un décès avant 1970', () => {
   const { AutoFill: A } = ctx();
-  assert.deepEqual(plain(A.sourcesFor(P({ deces: { date: '1950', lieu: '' } }))), ['wt']);
-  assert.deepEqual(plain(A.sourcesFor(P())), ['insee', 'wt']);
+  assert.deepEqual(plain(A.sourcesFor(P({ deces: { date: '1950', lieu: '' } }))), ['wt', 'oa', 'wd']);
+  assert.deepEqual(plain(A.sourcesFor(P())), ['insee', 'wt', 'oa', 'wd']);
 });
 
 test('confiance : contradictions écartées, date exacte ou lieu = forte', () => {
@@ -59,6 +59,28 @@ test('ne propose que du vide ou du plus précis ; rien d’écrasé', () => {
   S.flush();
 });
 
+test('photo : proposée si absente, jamais remplacée, adresse contrôlée', () => {
+  const { AutoFill: A, Store: S } = ctx();
+  const img = 'data:image/jpeg;base64,AAAA', p = P();
+  const st = { persons: { x: p }, unions: {}, rootId: 'x' };
+  const o = { src: 'wt', key: 'Ex-1', f: F(), parents: [], photo: img };
+  assert.ok(A.changes(p, o).some((c) => c.id === 'photo'));
+  assert.ok(!A.changes(p, { ...o, photo: 'https://x/y.jpg' }).some((c) => c.id === 'photo'));
+  A.apply(st, 'x', o, ['naissance.date']);
+  assert.ok(!p.photo, 'photo décochée');
+  A.apply(st, 'x', o, ['photo']);
+  assert.equal(p.photo, img);
+  assert.ok(!A.changes(p, { ...o, photo: 'data:image/png;base64,BBBB' }).some((c) => c.id === 'photo'));
+  S.flush();
+  const { WikiTree: W } = load(['util.js', 'wikitree.js']);
+  const u = (url, IsLiving = 0) => W.photoPath({ IsLiving, PhotoData: { url } });
+  assert.equal(u('/photo.php/2/21/Pasteur-13.png'), '/photo.php/2/21/Pasteur-13.png');
+  assert.equal(u('/photo.php/2/21/Pasteur-13.png', 1), '', 'vivant');
+  assert.equal(u('//evil.test/photo.php/a.png'), '');
+  assert.equal(u('/photo.php/../a.png'), '');
+  assert.equal(W.photoPath({ PhotoData: null }), '');
+});
+
 test('parents : reliés sans doublon ni boucle', () => {
   const { AutoFill: A, Store: S } = ctx();
   const par = (prenom, sexe, date) => F({ id: undefined, prenom, nom: 'Exemple', sexe, naissance: { date, lieu: '' }, deces: { date: '', lieu: '' }, wikitree: 'Ex-' + prenom });
@@ -78,12 +100,49 @@ test('parents : reliés sans doublon ni boucle', () => {
   S.flush();
 });
 
+test('Open Archives : acte converti, parents compris', () => {
+  const { AutoFill: A, GenSources: G } = load(['util.js', 'store.js', 'sources.js', 'autofill.js']);
+  const N = (a, b, c) => ({ PersonName: { PersonNameFirstName: a, PersonNamePrefixLastName: b, PersonNameLastName: c } });
+  const c = G.oaFields({
+    Person: [{ '@pid': '1', ...N('Theodorus', 'van', 'Gogh') }, { '@pid': '2', ...N('Vincent Willem', 'van', 'Gogh'), Gender: 'Man' }, { '@pid': '3', ...N('Anna', undefined, 'Carbentus') }],
+    Event: { EventType: 'Geboorte', EventDate: { Year: '1853', Month: '3', Day: '30' }, EventPlace: { Place: 'Zundert' } },
+    RelationEP: [{ PersonKeyRef: '1', RelationType: 'Vader' }, { PersonKeyRef: '2', RelationType: 'Kind' }, { PersonKeyRef: '3', RelationType: 'Moeder' }],
+  });
+  assert.deepEqual(plain(c.f.naissance), { date: '1853-03-30', lieu: 'Zundert' });
+  assert.deepEqual(plain(c.parents.map((q) => q.prenom + ' ' + q.nom + ' ' + q.sexe)), ['Theodorus van Gogh H', 'Anna Carbentus F']);
+  const p = P({ prenom: 'Vincent', nom: 'Van Gogh', naissance: { date: '1853', lieu: '' } });
+  const props = A.pickReady(p, [{ ...c, key: 'oa:1', url: 'u' }], 'oa', []);
+  assert.equal(props.length, 1);
+  assert.ok(A.changes(p, props[0]).some((x) => x.label === 'Mère'));
+  assert.equal(A.pickReady(p, [{ ...c, key: 'oa:1' }], 'oa', ['oa:1']).length, 0, 'déjà refusé');
+  // Baptême : le jour n'est pas celui de la naissance.
+  assert.equal(G.oaFields({ Person: { '@pid': '1', ...N('A', '', 'B') }, Event: { EventType: 'Doop', EventDate: { Year: '1700', Month: '2', Day: '3' } }, RelationEP: { PersonKeyRef: '1', RelationType: 'Dopeling' } }).f.naissance.date, '1700');
+  assert.equal(G.oaFields({}), null);
+});
+
+test('parent peut-être vivant jamais proposé', () => {
+  const { AutoFill: A } = ctx();
+  const q = (b, d = '') => ({ prenom: 'A', nom: 'B', naissance: { date: b, lieu: '' }, deces: { date: d, lieu: '' } });
+  const child = (y) => ({ naissance: { date: y, lieu: '' } });
+  assert.equal(A.deadParent(child('1960'), q('1935'), 2027), false);
+  assert.equal(A.deadParent(child('1960'), q(''), 2027), false);
+  assert.equal(A.deadParent(child('1960'), q('1935', '1999'), 2027), true);
+  assert.equal(A.deadParent(child('1900'), q(''), 2027), true);
+});
+
+test('Wikidata : précision des dates respectée', () => {
+  const { GenSources: G } = load(['util.js', 'store.js', 'sources.js']);
+  assert.equal(G.wdDate({ time: '+1911-07-05T00:00:00Z', precision: 11 }), '1911-07-05');
+  assert.equal(G.wdDate({ time: '+1911-01-01T00:00:00Z', precision: 9 }), '1911');
+  assert.equal(G.wdDate({ time: '+1850-01-01T00:00:00Z', precision: 7 }), '');
+});
+
 test('file de recherche : reprise si la fiche change, source en panne sautée', () => {
   const { AutoFill: A } = ctx();
   const p = P(), st = { persons: { x: p }, unions: {}, rootId: 'x' };
   assert.equal(A.nextJob(st, {}, now, {}).src, 'insee');
   assert.equal(A.nextJob(st, {}, now, { insee: now + 1 }).src, 'wt');
-  const done = { x: { s: A.signature(p), insee: now, wt: now } };
+  const done = { x: { s: A.signature(p), insee: now, wt: now, oa: now, wd: now } };
   assert.equal(A.nextJob(st, done, now + 1, {}), null);
   assert.ok(A.nextJob(st, done, now + 31 * 86400000, {}));
   p.naissance.date = '1925-03-08';

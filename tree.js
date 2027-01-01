@@ -83,7 +83,7 @@
     if (photo) {
       var img = svgEl('image', {
         class: 'tree-photo', x: -R, y: -R, width: R * 2, height: R * 2,
-        preserveAspectRatio: 'xMidYMid slice', 'clip-path': 'url(#treePhotoClip)'
+        preserveAspectRatio: 'xMidYMin slice', 'clip-path': 'url(#treePhotoClip)'
       });
       img.setAttribute('href', photo);
       g.appendChild(img);

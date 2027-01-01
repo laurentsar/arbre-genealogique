@@ -163,7 +163,7 @@
 
       <div class="settings-card">
         <h2>✨ Compléter tout seul</h2>
-        <p class="muted">Cherche les dates, lieux et parents manquants (INSEE, WikiTree) pendant que l'appli est ouverte. Tu valides chaque trouvaille. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées.</p>
+        <p class="muted">Cherche les dates, lieux, parents et photos manquants (INSEE, WikiTree, Open Archives pour la Belgique et les Pays-Bas, Wikidata) pendant que l'appli est ouverte. Tu valides chaque trouvaille. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées.</p>
         <label class="check-inline review-toggle"><input id="autoFillOn" type="checkbox"> Recherche automatique</label>
         <p id="autoFillStatus" class="muted"></p>
         <button id="btnAutoFillNow" class="btn btn-sm" type="button" hidden>🔎 Relancer maintenant</button>
@@ -323,6 +323,12 @@
   </div>
 </dialog>
 
+<dialog id="photoDialog" class="photo-dialog" aria-label="Photo agrandie">
+  <button type="button" class="btn review-close" id="photoClose" aria-label="Fermer">✕</button>
+  <div id="photoStage" class="photo-stage"><img id="photoBig" alt="" draggable="false"></div>
+  <p id="photoCaption" class="photo-caption"></p>
+</dialog>
+
 <dialog id="reviewDialog" class="app-dialog" aria-label="Informations trouvées, à valider">
   <button type="button" class="btn btn-ghost btn-sm review-close" data-act="close" aria-label="Fermer">✕</button>
   <div id="reviewBody"></div>
@@ -383,6 +389,7 @@
 <script src="gedcom.js"></script>
 <script src="wikitree.js"></script>
 <script src="insee.js"></script>
+<script src="sources.js"></script>
 <script src="tree.js"></script>
 <script src="fanchart.js"></script>
 <script src="app.js"></script>
