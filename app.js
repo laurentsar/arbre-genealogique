@@ -26,7 +26,12 @@
   }
 
   var treeMode = prefs.treeMode === 'descendants' ? 'descendants' : 'ancestors';
-  var maxGen = (prefs.maxGen >= 1 && prefs.maxGen <= 7) ? prefs.maxGen : 4;
+  // MAX_GEN : simple garde-fou contre une boucle, au-delà des arbres réels.
+  var DEFAULT_GEN = 7, MAX_GEN = 30;
+  // Passage de 4 à 7 générations par défaut : un ancien réglage ne doit pas
+  // le masquer. Ensuite, le choix fait avec − et + est conservé.
+  if (!prefs.gen7) { savePref('gen7', true); savePref('maxGen', DEFAULT_GEN); }
+  var maxGen = (prefs.maxGen >= 1 && prefs.maxGen <= MAX_GEN) ? prefs.maxGen : DEFAULT_GEN;
   var panZoomCtl = null;
 
   var treeSvg = $('#treeSvg');
@@ -441,7 +446,6 @@
   // dès cette profondeur atteinte, au lieu d'explorer toute la base (coût
   // exponentiel sur un grand arbre avec implexe). Résultat mis en cache
   // jusqu'à la prochaine modification des données.
-  var MAX_GEN = 7;
   var depthCache = {};
   var depthCacheRev = -1;
   function realGenDepth(rootId, mode) {
@@ -686,14 +690,15 @@
     for (var g = 1; g <= info.max; g++) html += '<option value="' + g + '"' + (g === info.generations ? ' selected' : '') + '>' + g + '</option>';
     sel.innerHTML = html;
     // La feuille imprimée a exactement la taille du dessin (marges comprises).
-    $('#fanPageStyle').textContent = '@page { size: ' + paper + ' landscape; margin: 0; } @media print { .fan-svg { width: ' + size.w + 'mm !important; height: ' + (size.h - 1) + 'mm !important; } }';
-    $('#fanChartInfo').textContent = info.known + ' ancêtre(s) sur ' + info.generations + ' génération(s)' +
+    $('#fanPageStyle').textContent = '@page { size: ' + size.w + 'mm ' + size.h + 'mm; margin: 0; } @media print { .fan-svg { width: ' + size.w + 'mm !important; height: ' + (size.h - 1) + 'mm !important; } }';
+    $('#fanChartInfo').textContent = (info.readable ? '' : '⚠ Texte trop petit au bord sur cette feuille' + (info.better ? ' : choisis ' + info.better + '. ' : '. ')) + info.known + ' ancêtre(s) sur ' + info.generations + ' génération(s)' +
       (info.realDepth > info.generations ? ', ' + info.realDepth + ' connues. Pour la suite d’une lignée, ouvre l’éventail depuis un ancêtre.' : '.');
   }
   function openFanChart() {
     fanRoot = currentRoot();
     if (!fanRoot || !state.persons[fanRoot]) { alert('Ajoute au moins une personne avant de générer l’éventail.'); return; }
-    fanGen = 0;
+    fanGen = prefs.fanGen || 0; // dernier choix, sinon 6
+    if (prefs.fanPaper && FanChart.PAPERS[prefs.fanPaper]) $('#fanPaper').value = prefs.fanPaper;
     renderFan();
     $('#fanChartOverlay').classList.remove('hidden');
     setFanZoom(1);
@@ -702,8 +707,8 @@
 
   $('#btnFanChart').addEventListener('click', openFanChart);
   $('#btnFanClose').addEventListener('click', closeFanChart);
-  $('#fanPaper').addEventListener('change', function () { fanGen = 0; renderFan(); });
-  $('#fanGen').addEventListener('change', function () { fanGen = +this.value; renderFan(); });
+  $('#fanPaper').addEventListener('change', function () { savePref('fanPaper', this.value); renderFan(); });
+  $('#fanGen').addEventListener('change', function () { fanGen = +this.value; savePref('fanGen', fanGen); renderFan(); });
   $('#btnFanZoomIn').addEventListener('click', function () { setFanZoom(fanZoom * 1.5); });
   $('#btnFanZoomOut').addEventListener('click', function () { setFanZoom(fanZoom / 1.5); });
   $('#btnFanPrint').addEventListener('click', function () {
@@ -2111,7 +2116,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.14.0';
+  var APP_VERSION = '1.14.1';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 

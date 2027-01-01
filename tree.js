@@ -477,6 +477,7 @@
     // Cadrage : tout l'arbre s'il tient à une échelle LISIBLE ; sinon on garde
     // une échelle lisible (MIN_READABLE) cadrée sur la personne au centre
     // (box.focus) plutôt que de tout réduire jusqu'à des noms illisibles.
+    var whole = false; // vue d'ensemble demandée (second appui sur « Ajuster »)
     function fit() {
       var rect = svg.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;   // vue masquée : on recadrera au retour
@@ -485,8 +486,8 @@
       // Téléphone : échelle plus grande, les noms restent lisibles à bout de bras.
       var MIN_READABLE = w < 700 ? 0.72 : 0.55;
       var s = Math.min((w - pad * 2) / box.width, (h - pad * 2) / box.height, 1);
-      if (s >= MIN_READABLE || !box.focus) {
-        s = Math.max(s, 0.15);
+      if (s >= MIN_READABLE || !box.focus || whole) {
+        s = Math.max(s, 0.02);
         state.scale = s;
         state.tx = (w - box.width * s) / 2;
         state.ty = (h - box.height * s) / 2;
@@ -526,7 +527,7 @@
       return Object.keys(pointers).map(function (k) { return pointers[k]; });
     }
     function setScaleAround(newScale, mx, my) {
-      newScale = Math.min(Math.max(newScale, 0.1), 3);
+      newScale = Math.min(Math.max(newScale, 0.02), 3);
       state.tx = mx - (mx - state.tx) * (newScale / state.scale);
       state.ty = my - (my - state.ty) * (newScale / state.scale);
       state.scale = newScale;
@@ -609,11 +610,13 @@
       // on conserve le zoom et la position plutôt que de tout recadrer.
       attach: function (vp, b, keepView) {
         viewport = vp; box = b;
+        if (!keepView) whole = false;
         if (keepView && state.userMoved) apply(); else fit();
       },
       zoomIn: function () { zoomCenter(1.2); },
       zoomOut: function () { zoomCenter(1 / 1.2); },
-      reset: fit
+      // Premier appui : taille lisible ; second appui : tout l'arbre d'un coup.
+      reset: function () { whole = !state.userMoved && !whole; fit(); }
     };
   }
 

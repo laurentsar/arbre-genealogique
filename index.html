@@ -51,10 +51,10 @@
         </div>
         <div class="gen-stepper" role="group" aria-label="Nombre de générations affichées">
           <button id="btnGenMinus" class="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Une génération de moins" title="Une génération de moins">−</button>
-          <span id="genValue" class="gen-value" aria-live="polite">4</span>
+          <span id="genValue" class="gen-value" aria-live="polite">7</span>
           <button id="btnGenPlus" class="btn btn-ghost btn-sm btn-icon" type="button" aria-label="Une génération de plus" title="Une génération de plus">+</button>
           <span class="gen-label">gén.</span>
-          <input id="genRange" type="range" min="1" max="7" value="4" hidden>
+          <input id="genRange" type="range" min="1" max="30" value="7" hidden>
         </div>
         <button id="btnTreeSearch" class="btn btn-ghost btn-sm btn-icon mob-only" type="button" aria-label="Rechercher une personne">🔎</button>
         <details class="menu" id="treeMenu">
@@ -75,7 +75,7 @@
         <div class="tree-zoom-controls">
           <button id="btnZoomIn" class="btn btn-round" title="Zoom avant (+)" aria-label="Zoom avant">+</button>
           <button id="btnZoomOut" class="btn btn-round" title="Zoom arrière (−)" aria-label="Zoom arrière">−</button>
-          <button id="btnZoomReset" class="btn btn-round" title="Ajuster à l'écran (0)" aria-label="Ajuster à l'écran"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+          <button id="btnZoomReset" class="btn btn-round" title="Ajuster à l'écran (0) — second appui : tout l'arbre" aria-label="Ajuster à l'écran"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
         <details class="tree-legend">
           <summary>Légende</summary>
@@ -379,7 +379,7 @@
       <span id="fanChartInfo" class="muted"></span>
     </div>
     <div class="btn-row">
-      <label class="fan-opt">Feuille <select id="fanPaper"><option>A4</option><option>A3</option></select></label>
+      <label class="fan-opt">Feuille <select id="fanPaper"><option>A4</option><option>A3</option><option>A2</option><option>A1</option><option>A0</option></select></label>
       <label class="fan-opt">Générations <select id="fanGen"></select></label>
       <button type="button" id="btnFanZoomOut" class="btn btn-sm" aria-label="Réduire l'aperçu">−</button>
       <button type="button" id="btnFanZoomIn" class="btn btn-sm" aria-label="Agrandir l'aperçu">+</button>

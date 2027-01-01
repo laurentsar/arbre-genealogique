@@ -2,19 +2,21 @@
    Le dessin est une page entière (A4 ou A3 paysage) graduée en MILLIMÈTRES :
    les tailles de texte ci-dessous sont donc celles du papier. L'éventail est
    ouvert à 224° pour remplir la feuille. Près du centre, le texte suit l'arc ;
-   à partir de la 4e génération, il suit le rayon. Le nombre de générations est
-   limité à ce qui reste lisible. Couleurs dans le SVG lui-même : l'écran, le
+   à partir de la 4e génération, il suit le rayon. Au-delà du nombre de
+   générations lisible sur la feuille, l'appli prévient (voir maxGenerations). Couleurs dans le SVG lui-même : l'écran, le
    papier et le fichier exporté sont identiques, quel que soit le thème. */
 (function (global) {
   'use strict';
 
-  var PAPERS = { A4: { w: 297, h: 210 }, A3: { w: 420, h: 297 } };
+  var PAPERS = { A4: { w: 297, h: 210 }, A3: { w: 420, h: 297 }, A2: { w: 594, h: 420 }, A1: { w: 841, h: 594 }, A0: { w: 1189, h: 841 } };
+  var DEFAULT_GEN = 6, TOP_GEN = 10; // TOP_GEN : dernière taille étudiée, pas une limite
   var MARGIN = 8;
   var TILT = 22;            // ouverture sous l'horizontale, de chaque côté (degrés)
   var SPAN = 180 + 2 * TILT;
   var ARC_RINGS = 3;        // générations dont le texte suit l'arc
   var MIN_FONT = 2.3;       // mm, environ 6,5 points : plancher lisible imprimé
   var GOOD_FONT = 2.6;      // mm, environ 7,5 points : taille visée
+  var TIGHT_FONT = 1.95;    // mm : accepté seulement pour éviter de couper un nom
   var LINE = 1.16;
   var FONT = 'Arial, Helvetica, sans-serif';
   var INK = '#1c1c1c', RULE = '#8c8c8c';
@@ -53,8 +55,14 @@
     var R = Math.min(paper.w / 2 - MARGIN, (paper.h - 2 * MARGIN) / (1 + Math.sin(TILT * Math.PI / 180)));
     var rootR = R * 0.1, arcs = Math.min(ARC_RINGS, G), radials = G - arcs;
     var unit = (R - rootR) / (arcs + radials * 2.1), rings = [], r = rootR;
+    // Anneaux du centre jamais écrasés par un grand nombre de générations.
+    var arcT = radials > 3 ? R * 0.072 : unit, weight = 0;
+    // Plus les cases sont étroites, moins elles ont de lignes : on les allonge.
+    function w(g) { return g <= 5 ? 1 : g === 6 ? 1.12 : 1.3; }
+    for (var k = ARC_RINGS + 1; k <= G; k++) weight += w(k);
+    var radT = radials ? (R - rootR - arcs * arcT) / weight : 0;
     for (var g = 1; g <= G; g++) {
-      var t = g <= ARC_RINGS ? unit : unit * 2.1, n = Math.pow(2, g);
+      var t = g <= ARC_RINGS ? arcT : radT * w(g), n = Math.pow(2, g);
       rings.push({ inner: r, outer: r + t, n: n, angle: SPAN / n, arc: g <= ARC_RINGS });
       r += t;
     }
@@ -69,15 +77,15 @@
   // Plus grand nombre de générations encore lisible sur ce papier.
   function maxGenerations(paperName) {
     var G = 3;
-    while (G < 10 && slotHeight(plan(G + 1, paperName).rings[G]) >= MIN_FONT) G++;
+    while (G < TOP_GEN && slotHeight(plan(G + 1, paperName).rings[G]) >= MIN_FONT) G++;
     return G;
   }
-  // Par défaut : assez de hauteur partout pour un nom sur deux lignes.
-  var COMFORT = 4.5;
-  function pickGenerationCount(realDepth, paperName) {
-    var G = Math.min(Math.max(1, realDepth), maxGenerations(paperName));
-    while (G > ARC_RINGS && slotHeight(plan(G, paperName).rings[G - 1]) < COMFORT) G--;
-    return G;
+  // 6 générations par défaut, très lisibles dès l'A4. On peut en demander autant
+  // que l'arbre en contient : le texte du bord rétrécit alors avec la feuille.
+  function pickGenerationCount(realDepth) { return Math.max(1, Math.min(realDepth, DEFAULT_GEN)); }
+  // Plus petite feuille où G générations restent lisibles ('' si aucune).
+  function paperFor(G) {
+    return Object.keys(PAPERS).filter(function (k) { return maxGenerations(k) >= G; })[0] || '';
   }
 
   // [père, mère] : chaque lignée garde son côté, même si un seul parent est
@@ -111,7 +119,8 @@
   }
 
   // Choisit la présentation (lignes, taille) d'une personne dans une case de
-  // `w` × `h` mm : la plus complète qui atteint GOOD_FONT, sinon la plus lisible.
+  // `w` × `h` mm : la plus complète qui atteint GOOD_FONT, sinon MIN_FONT (avec,
+  // au besoin, l'initiale du prénom), sinon la plus lisible.
   // Une ligne = { t: texte, b: gras }.
   function fit(p, w, h, maxFont) {
     var pre = (p.prenom || '').trim(), nom = (p.nom || '').trim().toUpperCase(), y = years(p);
@@ -119,21 +128,29 @@
     function L(t, b) { return t ? { t: t, b: !!b } : null; }
     var both = function (x) { return (x + ' ' + nom).trim() || '?'; };
     var options = [[L(pre), L(nom, 1), L(y)], [L(two), L(nom, 1), L(y)], [L(one), L(nom, 1), L(y)], [L(both(two), 1), L(y)], [L(both(one), 1), L(y)], [L((both(one) + (y ? '  ' + y : '')), 1)], [L(both(one), 1)]];
-    var best = null;
+    var full = options.length, ini = one.split('-').map(function (x) { return x.charAt(0); }).join('-');
+    if (ini && nom) options.push([L(ini + '. ' + nom, 1), L(y)], [L(ini + '. ' + nom, 1)]);
+    var best = null, enough = null;
     for (var i = 0; i < options.length; i++) {
       var lines = options[i].filter(Boolean);
       if (!lines.length) lines = [{ t: '?', b: true }];
       var wide = Math.max.apply(null, lines.map(function (l) { return measure(l.t, l.b); }));
       var f = Math.min(maxFont, w / wide, h / (lines.length * LINE));
       if (!best || f > best.size + 0.01) best = { size: f, lines: lines };
-      if (f >= GOOD_FONT) return { size: f, lines: lines };
+      if (f >= MIN_FONT && !enough) enough = { size: f, lines: lines };
+      if (i < full && f >= GOOD_FONT) return { size: f, lines: lines };
     }
-    if (best.size < MIN_FONT) {
+    if (enough) return enough;
+    if (best.size >= TIGHT_FONT) return best;
+    // Case trop basse pour la taille plancher : au plus grand qui y tienne.
+    var floor = Math.min(MIN_FONT, h / LINE);
+    if (best.size < floor - 1e-9) {
       // Nom très long : taille plancher, texte raccourci.
-      best = { size: MIN_FONT, lines: best.lines.slice(0, Math.max(1, Math.floor(h / (MIN_FONT * LINE)))) };
-      best.lines = best.lines.map(function (l) {
+      best = { size: floor, lines: best.lines.slice(0, Math.max(1, Math.floor(h / (floor * LINE) + 1e-6))) };
+      // Des années coupées ne veulent rien dire : plutôt les retirer.
+      best.lines = best.lines.filter(function (l) { return l.t !== y || measure(y) * floor <= w; }).map(function (l) {
         var t = l.t;
-        while (t.length > 2 && measure(t + '…', l.b) * MIN_FONT > w) t = t.slice(0, -1);
+        while (t.length > 2 && measure(t + '…', l.b) * floor > w) t = t.slice(0, -1);
         return { t: t === l.t ? t : t.trim() + '…', b: l.b };
       });
     }
@@ -156,7 +173,7 @@
     var root = state.persons[rootId], paper = PAPERS[opts.paper] ? opts.paper : 'A4';
     if (!root) return { generations: 0, realDepth: 0, known: 0 };
     var realDepth = ancestorDepth(state, rootId), max = maxGenerations(paper);
-    var G = opts.generations ? Math.max(1, Math.min(opts.generations, max, Math.max(1, realDepth))) : pickGenerationCount(realDepth, paper);
+    var G = opts.generations ? Math.max(1, Math.min(opts.generations, realDepth)) : pickGenerationCount(realDepth);
     var P = plan(G, paper), known = 0, cut = 0, defs = svgEl('defs');
     svg.setAttribute('viewBox', '0 0 ' + P.paper.w + ' ' + P.paper.h);
     svg.setAttribute('font-family', FONT);
@@ -167,15 +184,20 @@
       var mid = (box.lines.length - 1) / 2;
       box.lines.forEach(function (l, i) { place(l, (mid - i) * box.size * LINE - box.size * 0.35); });
     }
-    var slots = [root];
+    // Seules les cases dont l'enfant est connu sont parcourues : le nombre de
+    // cases double à chaque génération, pas le travail.
+    var slots = [{ i: 0, p: root }];
     P.rings.forEach(function (ring, k) {
       var g = k + 1, next = [];
-      for (var i = 0; i < ring.n; i++) {
-        var child = slots[i >> 1], person = child ? parentSlots(state, child)[i % 2] : null;
-        next.push(person);
-        if (!child) continue; // rien au-delà d'un ancêtre inconnu : feuille plus claire
+      var cells = [];
+      slots.forEach(function (s) {
+        parentSlots(state, s.p).forEach(function (x, side) { cells.push({ i: s.i * 2 + side, p: x }); });
+      });
+      for (var c0 = 0; c0 < cells.length; c0++) {
+        var i = cells[c0].i, person = cells[c0].p;
+        if (person) next.push(cells[c0]);
         var a1 = 180 + TILT - i * ring.angle, a2 = a1 - ring.angle, am = (a1 + a2) / 2;
-        var tint = g === 1 ? PARENT_TINTS[i] : TINTS[i >> (g - 2)][g % 2];
+        var tint = g === 1 ? PARENT_TINTS[i] : TINTS[Math.floor(i / Math.pow(2, g - 2))][g % 2];
         svg.appendChild(svgEl('path', { d: sector(P, ring.inner, ring.outer, a1, a2), fill: person ? tint : '#fff', stroke: person ? RULE : '#b5b5b5',
           'stroke-width': 0.2, 'stroke-dasharray': person ? 'none' : '1 1' }));
         if (!person) continue;
@@ -193,7 +215,7 @@
         } else {
           // Le long du rayon, toujours tête en haut.
           var c = polar(P, (ring.inner + ring.outer) / 2, am), turn = am <= 90 ? -am : 180 - am;
-          var b2 = fit(person, depth - 2.4, slotHeight(ring), 3.5);
+          var b2 = fit(person, depth - 1.8, slotHeight(ring), g <= 5 ? 3.5 : 2.9);
           var grp = svgEl('g', { transform: 'translate(' + c.x + ' ' + c.y + ') rotate(' + n2(turn) + ')', 'font-size': n2(b2.size), fill: INK, 'text-anchor': 'middle' });
           drawLines(b2, function (l, up) { grp.appendChild(svgEl('text', { y: n2(-up), 'font-weight': l.b ? 'bold' : 'normal' }, l.t)); });
           svg.appendChild(grp);
@@ -219,9 +241,9 @@
     if (cut) {
       svg.appendChild(svgEl('text', { x: P.cx, y: n2(ty + P.R * 0.08), 'font-size': n2(P.R * 0.02), fill: '#b3261e', 'text-anchor': 'middle' }, '● la lignée continue au-delà de la feuille'));
     }
-    return { generations: G, realDepth: realDepth, max: Math.min(max, Math.max(1, realDepth)), known: known, cut: cut };
+    return { generations: G, realDepth: realDepth, max: Math.max(1, realDepth), readable: G <= Math.max(max, ARC_RINGS), better: paperFor(G), known: known, cut: cut };
   }
 
   global.FanChart = { render: render, ancestorDepth: ancestorDepth, pickGenerationCount: pickGenerationCount,
-    maxGenerations: maxGenerations, plan: plan, slotHeight: slotHeight, fit: fit, parentSlots: parentSlots, PAPERS: PAPERS, MIN_FONT: MIN_FONT };
+    maxGenerations: maxGenerations, paperFor: paperFor, plan: plan, slotHeight: slotHeight, fit: fit, parentSlots: parentSlots, PAPERS: PAPERS, MIN_FONT: MIN_FONT };
 })(window);
