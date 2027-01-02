@@ -10,6 +10,7 @@
   var geneanetSearchUrl = U.geneanetSearchUrl, antenatiSearchUrl = U.antenatiSearchUrl;
 
   var state = Store.load();
+  if (Store.markOld(state)) Store.save(state); // nées il y a plus de 150 ans : décédées
 
   // Préférences d'affichage mémorisées d'une session à l'autre (onglet,
   // mode, générations, personne affichée, thème). Clé séparée des données
@@ -1289,6 +1290,9 @@
     $all('.f-deces').forEach(function (l) { l.hidden = !show; });
   }
   $('#fDecede').addEventListener('change', syncDecesFields);
+  $('#fNaissanceDate').addEventListener('change', function () {
+    if (!$('#fDecede').checked && Store.isOld(parseDateFr(this.value.trim()))) { $('#fDecede').checked = true; syncDecesFields(); }
+  });
 
   // Contenu du formulaire à l'ouverture, pour savoir s'il a été modifié.
   var formSnapshot = '';
@@ -2241,7 +2245,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.20.0';
+  var APP_VERSION = '1.20.1';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 

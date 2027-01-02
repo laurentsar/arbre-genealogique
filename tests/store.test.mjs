@@ -170,3 +170,16 @@ test('scan : dates impossibles entre parents et enfants', () => {
   assert.equal(codes('H', '1900', '1930', '1932'), 'apres-deces');
   assert.equal(codes('H', '', '', '1932'), '');
 });
+
+test('née il y a plus de 150 ans : décédée par défaut, pas à 150 ans pile', () => {
+  const { Store: S } = load(['store.js']);
+  const s = S.emptyState(), y = new Date().getFullYear();
+  const add = (date) => S.addPerson(s, { prenom: 'A', naissance: { date, lieu: '' } }).id;
+  const [old, limit, none] = [add(y - 151 + '-05-01'), add(String(y - 150)), add('')];
+  assert.equal(s.persons[old].decede, true);
+  assert.equal(s.persons[limit].decede, false);
+  assert.equal(s.persons[none].decede, false);
+  s.persons[limit].naissance.date = String(y - 200);
+  assert.equal(S.markOld(s), 1);
+  assert.equal(S.markOld(s), 0);
+});

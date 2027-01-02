@@ -235,7 +235,24 @@
       return false;
     }
   }
+  // Née il y a plus de 150 ans : forcément décédée. Coché tout seul, à chaque
+  // enregistrement (saisie, import, fusion) et au lancement. Renvoie le nombre
+  // de fiches changées.
+  var OLD_YEARS = 150;
+  function isOld(birthDate) {
+    var y = +yearOf(birthDate);
+    return !!y && new Date().getFullYear() - y > OLD_YEARS;
+  }
+  function markOld(state) {
+    var n = 0;
+    allPersons(state).forEach(function (p) {
+      if (!p.decede && isOld(p.naissance && p.naissance.date)) { p.decede = true; n++; }
+    });
+    return n;
+  }
+
   function save(state) {
+    markOld(state);
     pendingState = state;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
@@ -1093,6 +1110,8 @@
   global.Store = {
     uid: uid,
     emptyState: emptyState,
+    isOld: isOld,
+    markOld: markOld,
     load: load,
     save: save,
     flush: flush,
