@@ -32,6 +32,12 @@ l'exécution** (modèle inspiré de l'app *gesthote*).
    l'**identifiant du webhook** (`genealogie_…`), puis *Enregistrer et tester*.
 3. Saisis le **mot de passe famille** au premier échange chiffré.
 
+**À plusieurs en même temps** : chaque changement arrive chez les autres en
+quelques secondes. La fusion se fait fiche par fiche et champ par champ. Si deux
+personnes changent le même champ, la version du dernier qui envoie est gardée et
+il est prévenu. La personne racine reste un choix propre à chaque appareil.
+Le serveur refuse les applis d'avant la 1.18.0, qui écraseraient l'arbre entier.
+
 Côté HA : un `webhook` → `shell_command` écrit `www/genealogie/data/tree.json`
 (voir le dépôt Home Assistant). Sur la page **servie par HA**, la config est
 déjà fournie (URLs relatives, même origine) : pas de bouton ☁, ça marche seul.
@@ -87,6 +93,7 @@ python3 -m http.server 8000
 | `sources.js` | Open Archives (Belgique, Pays-Bas), Wikidata, liens de recherche pré-remplis |
 | `orphans.js` | Rattachement des fiches sans lien avec l’arbre (calcul local) |
 | `geneanet.js` | Page d’ascendance Geneanet copiée-collée : lecture du texte |
+| `merge.js` | Fusion à trois : plusieurs personnes modifient l’arbre en même temps |
 | `branch.js` | Branche WikiTree (ancêtres, frères et sœurs) ajoutée en une validation |
 | `wikitree.js`, `insee.js` | Accès réseau aux deux sources |
 | `backend.js` | Synchronisation chiffrée facultative |

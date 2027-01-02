@@ -1,14 +1,14 @@
 /* backend.js — synchronisation CHIFFRÉE de l'arbre avec Home Assistant, AUTONOME.
  *
- * Ne modifie pas l'app : on intercepte les écritures localStorage de store.js
- * (clé "genealogie:data:v1") pour pousser vers HA, et on recharge la page quand
- * l'état distant est plus récent. Compatible avec toute version de l'app.
+ * Plusieurs personnes peuvent modifier l'arbre en même temps : chaque appareil
+ * lit la version du serveur toutes les quelques secondes, fusionne (merge.js) et
+ * renvoie le résultat. Le serveur refuse un envoi fondé sur une version dépassée.
  *
  * Sécurité : les données sont chiffrées côté client (AES-GCM 256, clé dérivée
  * d'un mot de passe famille via PBKDF2). HA ne stocke qu'un blob chiffré ; le
  * fichier /local public est donc illisible sans le mot de passe, et une écriture
- * forgée ne peut pas être déchiffrée. Seuls meta.updatedAt/device restent en
- * clair (comparaison de fraîcheur, last-write-wins).
+ * forgée ne peut pas être déchiffrée. Seuls la date, l'appareil et le
+ * numéro de version restent en clair.
  *
  * CONFIG — deux sources, dans l'ordre (modèle gesthote : rien de secret dans le
  * build public) :
@@ -41,8 +41,6 @@
 
   var deviceId = getDeviceId();
   var pushTimer = null;
-  var lastSyncedJSON = null;
-  var applying = false;
   var cryptoKey = null;    // CryptoKey AES-GCM dérivée
   var keyForSalt = null;   // sel avec lequel cryptoKey a été dérivée
 
@@ -92,16 +90,6 @@
     return a;
   }
   function strToB64(str) { return btoa(unescape(encodeURIComponent(str))); } // UTF-8
-
-  function readLocal() {
-    try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; }
-  }
-  function localUpdatedAt() {
-    var s = readLocal(); return (s && s.meta && s.meta.updatedAt) || 0;
-  }
-  function localHasData() {
-    var s = readLocal(); return !!(s && s.persons && Object.keys(s.persons).length);
-  }
 
   // --- crypto -------------------------------------------------------------
   function getSaltBytes() {
@@ -275,10 +263,11 @@
     if (!el) return;
     if (hasBaked()) {
       el.innerHTML = '<p class="muted">Synchronisation activée via Home Assistant (cette page). ' +
-        'Les modifications de l\'arbre sont partagées automatiquement entre appareils.</p>' +
+        'Plusieurs personnes peuvent modifier l\'arbre en même temps : chaque changement arrive chez les autres en quelques secondes.</p>' + whoField() +
         '<div class="btn-row" style="margin-top:10px"><button id="genSyncNow" class="btn btn-sm" type="button">🔄 Synchroniser maintenant</button></div>' +
         '<p id="genSyncMsg" class="muted" style="margin-top:8px;min-height:1.2em"></p>';
       document.getElementById('genSyncNow').onclick = manualSync;
+      bindWho(); showSyncStatus();
       return;
     }
     var st = loadStored();
@@ -292,6 +281,7 @@
       '<label style="display:block;font-size:13px;margin:10px 0 0">Identifiant du webhook' +
       '<input id="genSyncHook" type="text" autocapitalize="off" autocomplete="off" ' +
       'style="' + syncInputStyle() + '" placeholder="genealogie_xxxxxxxx"></label>' +
+      whoField() +
       '<div class="btn-row" style="margin-top:12px">' +
       '<button id="genSyncSave" class="btn btn-sm" type="button">Enregistrer et tester</button>' +
       (conf ? '<button id="genSyncNow" class="btn btn-sm" type="button">🔄 Synchroniser maintenant</button>' : '') +
@@ -305,6 +295,7 @@
       saveSyncConfig(document.getElementById('genSyncUrl').value,
                      document.getElementById('genSyncHook').value);
     };
+    bindWho(); if (conf) showSyncStatus();
     var now = document.getElementById('genSyncNow');
     if (now) now.onclick = manualSync;
     var forget = document.getElementById('genSyncForget');
@@ -331,7 +322,7 @@
     localStorage.setItem(CFG_KEY, JSON.stringify(st2));
     var msg = document.getElementById('genSyncMsg');
     if (msg) msg.textContent = okText;
-    pull(); schedulePush();
+    sync();
   }
 
   // --- accès réseau -------------------------------------------------------
@@ -400,123 +391,243 @@
     return next();
   }
 
-  // Verdict du serveur pour un envoi (le webhook HA répond 200 avant même
-  // d'avoir traité la requête). 'ok' | 'denied' | 'unknown' (pas de réponse à
-  // temps : on ne bloque pas, l'envoi suivant redira le verdict).
-  function pushVerdict(id) {
-    var dataUrl = resolved().dataUrl;
-    var statusUrl = dataUrl.replace(/tree\.json(\?.*)?$/, 'push_status.json');
-    if (statusUrl === dataUrl) return Promise.resolve('unknown');
+  // --- travail à plusieurs --------------------------------------------------
+  // Le serveur garde UNE version, désignée par `rev` (data/head.json, minuscule,
+  // relu toutes les quelques secondes). Un envoi indique la version sur laquelle
+  // il se fonde (`parent`) : si elle est dépassée, le serveur le refuse, et on
+  // fusionne d'abord (merge.js). `base` = dernière version commune : en mémoire
+  // pour cet onglet, et dans IndexedDB pour le prochain lancement.
+
+  var BASE_KEY = 'genealogie:sync:rev', WHO_KEY = 'genealogie:who';
+  // Non configuré : simple vérification locale (backend-config.js arrive après ce script).
+  var POLL = 3000, POLL_HIDDEN = 60000, POLL_ERROR = 30000;
+  var base = null, baseRev = localStorage.getItem(BASE_KEY) || '', applying = false;
+  var lastFull = 0, allowed = 0;
+  // Révision de l'arbre déjà partagée : rien à comparer tant qu'elle ne bouge pas.
+  var cleanRev = -1;
+  var running = null, again = false, failed = false, statusText = '';
+
+  function idb(mode, fn) {
+    return new Promise(function (resolve, reject) {
+      var open = indexedDB.open('genealogie-sync', 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore('base', { keyPath: 'rev' }); };
+      open.onerror = function () { reject(open.error); };
+      open.onsuccess = function () {
+        var db = open.result, tx = db.transaction('base', mode), out = fn(tx.objectStore('base'));
+        tx.oncomplete = function () { db.close(); resolve(out && out.result); };
+        tx.onerror = tx.onabort = function () { db.close(); reject(tx.error); };
+      };
+    });
+  }
+  function loadBase() {
+    if (!baseRev) return Promise.resolve();
+    return Promise.resolve().then(function () { return idb('readonly', function (s) { return s.get(baseRev); }); })
+      .then(function (r) { if (r && r.rev === baseRev) base = JSON.parse(r.json); }).catch(function () {});
+  }
+  // Quelques versions gardées : deux onglets peuvent ne pas en être au même point.
+  function keepBase(rev, json) {
+    return Promise.resolve().then(function () {
+      return idb('readwrite', function (s) {
+        s.put({ rev: rev, json: json, at: Date.now() });
+        var all = s.getAll();
+        all.onsuccess = function () { all.result.sort(function (a, b) { return b.at - a.at; }).slice(4).forEach(function (x) { s.delete(x.rev); }); };
+      });
+    }).catch(function () { /* sans elle, la prochaine fusion ne supprime rien */ });
+  }
+
+  // Chaque écriture de l'arbre note la version dont il descend : au lancement
+  // suivant, `base` n'est utilisée que si elle correspond vraiment.
+  var rawSet = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = function (k, v) {
+    rawSet(k, v);
+    if (k !== KEY) return;
+    try { rawSet(BASE_KEY, baseRev); } catch (e) {}
+    if (!applying) schedulePush();
+  };
+  function schedulePush() {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(function () { sync(); }, 900);
+  }
+
+  function dataFile(name) { return resolved().dataUrl.replace(/tree\.json(\?.*)?$/, name) + '?_=' + Date.now(); }
+  function isMissing(e) { return /HTTP 404/.test(String(e && e.message)); }
+  function envRev(env) { return (env.meta && env.meta.rev) || 'legacy-' + ((env.meta && env.meta.updatedAt) || 0); }
+
+  function readHead() {
+    return netGetJson(dataFile('head.json')).then(function (h) { return (h && h.rev) || ''; }, function (e) { if (isMissing(e)) return ''; throw e; });
+  }
+  // -> { rev, state }, ou null s'il n'y a encore aucun arbre sur le serveur.
+  function readTree() {
+    return netGetJson(dataFile('tree.json')).then(function (env) {
+      if (!env) return null;
+      if (!(env.enc === 'v1' && env.ct)) return env.persons ? { rev: envRev(env), state: env } : null;
+      // adopte le sel du serveur (clé partagée famille)
+      if (env.salt && env.salt !== currentSaltB64()) { localStorage.setItem(SALT_KEY, env.salt); cryptoKey = null; }
+      return ensureKey().then(function () {
+        return decryptEnvelope(env).then(function (plain) { return { rev: envRev(env), state: JSON.parse(plain) }; }, function () {
+          return badPassword().then(function () { var e = new Error('mot de passe famille incorrect'); e.retry = true; throw e; });
+        });
+      });
+    }, function (e) { if (isMissing(e)) return null; throw e; });
+  }
+
+  function live() { return window.GenApp.state; }
+  function count(s) { return Object.keys((s && s.persons) || {}).length; }
+  function nameOf(s, id) { var p = s.persons[id]; return p ? window.Store.fullName(p) : 'une fiche'; }
+  var FIELD = { prenom: 'prénom', nom: 'nom', sexe: 'sexe', photo: 'photo', decede: 'décès', 'naissance.date': 'date de naissance', 'naissance.lieu': 'lieu de naissance', 'deces.date': 'date de décès', 'deces.lieu': 'lieu de décès' };
+
+  // Intègre la version du serveur dans l'arbre affiché. Sans attente entre la
+  // lecture de l'arbre et son remplacement : aucune saisie ne peut se perdre.
+  function adopt(remote) {
+    var M = window.GenMerge, theirs = remote.state, mine = live();
+    theirs.persons = theirs.persons || {}; theirs.unions = theirs.unions || {};
+    var ref = base, old = (mine.meta || {}).updatedAt || 0, newer = ((theirs.meta || {}).updatedAt || 0) >= old, m;
+    if (!ref && count(mine)) window.Store.checkpoint('avant mise en commun');
+    // Premier passage depuis l'ancienne synchronisation : elle reprenait la
+    // version du serveur quand elle était plus récente. On fait pareil une fois.
+    if (!ref && !baseRev && old && newer && /^legacy-/.test(remote.rev)) m = M.merge(mine, mine, theirs, { keepRoot: true });
+    // Sans version commune, la plus récente l'emporte sur un même champ.
+    else if (!ref && newer) {
+      m = M.merge(null, theirs, mine);
+      if (m.state.persons[mine.rootId]) m.state.rootId = mine.rootId;
+    } else m = M.merge(ref, mine, theirs, { keepRoot: true });
+    var news = M.changed(mine, m.state);
+    base = theirs; baseRev = remote.rev; cleanRev = -1;
+    applying = true;
+    try {
+      if (M.sameTree(mine, m.state)) rawSet(BASE_KEY, baseRev);
+      else window.GenApp.replaceState(m.state);
+    } finally { applying = false; }
+    announce(mine, m, news, theirs.meta || {}, !!ref);
+  }
+  function announce(before, m, news, meta, known) {
+    if (!known || !count(before)) return;
+    var who = meta.device === deviceId ? '' : meta.by;
+    if (news.length) {
+      var s = m.state.persons[news[0]] ? m.state : before;
+      window.GenApp.toast('🔄 ' + (who ? who + ' a modifié ' : 'Modifié sur un autre appareil : ') + (news.length === 1 ? nameOf(s, news[0]) : news.length + ' fiches') + '.');
+    }
+    if (m.conflicts.length) {
+      var c = m.conflicts[0], plain = typeof c.other === 'string' && c.field !== 'photo' && c.other.length < 60;
+      window.GenApp.toast('⚠ ' + nameOf(m.state, c.id) + ' : ' + (FIELD[c.field] || c.field) + ' modifié(e) des deux côtés. Ta version est gardée' +
+        (plain ? ' ; l’autre était « ' + (c.other || 'vide') + ' »' : '') + '.' + (m.conflicts.length > 1 ? ' Et ' + (m.conflicts.length - 1) + ' autre(s) cas.' : ''), 'error', null, { sticky: true });
+    }
+    if (m.dropped.length) window.GenApp.toast('⚠ Parents de ' + nameOf(m.state, m.dropped[0].id) + ' ajoutés des deux côtés : vérifie sa fiche.', 'error', null, { sticky: true });
+  }
+
+  // Envoie l'arbre affiché. -> 'ok' | 'conflict' | 'unknown'
+  function push() {
+    var s = JSON.parse(JSON.stringify(live())), parent = baseRev, at = window.Store.getRevision();
+    var rev = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    s.meta = Object.assign({}, s.meta, { updatedAt: Date.now(), device: deviceId, by: localStorage.getItem(WHO_KEY) || '' });
+    var plain = JSON.stringify(s);
+    return encryptState(plain).then(function (enc) {
+      var envelope = { enc: 'v1', salt: currentSaltB64(), iv: enc.iv, ct: enc.ct, zip: enc.zip,
+        meta: { updatedAt: s.meta.updatedAt, device: deviceId, rev: rev, parent: parent } };
+      return authToken().then(function (auth) { return postInChunks(resolved().webhookUrl, strToB64(JSON.stringify(envelope)), deviceId, auth); });
+    }).then(function (r) { return pushVerdict(r.id, rev, parent); }).then(function (v) {
+      if (v === 'denied') return badPassword().then(function () { var e = new Error('mot de passe famille incorrect'); e.retry = true; throw e; });
+      if (v !== 'ok') return v;
+      return keepBase(rev, plain).then(function () {
+        base = s; baseRev = rev; cleanRev = at;
+        rawSet(BASE_KEY, rev);
+        return 'ok';
+      });
+    });
+  }
+  // Le webhook répond avant d'avoir traité l'envoi : on lit la version du serveur.
+  // Si un autre envoi est passé par-dessus le nôtre, on fusionne, sans dommage.
+  function pushVerdict(id, rev, parent) {
     var tries = 0;
     function poll() {
       tries++;
-      return new Promise(function (r) { setTimeout(r, tries === 1 ? 700 : 1500); })
-        .then(function () { return netGetJson(statusUrl + '?_=' + Date.now()); })
-        .then(function (st) {
-          if (st && st.id === id) return st.ok ? 'ok' : 'denied';
-          if (tries < 5) return poll();
-          return 'unknown';
-        }, function () { return tries < 5 ? poll() : 'unknown'; });
+      return new Promise(function (r) { setTimeout(r, tries === 1 ? 600 : 1500); }).then(readHead).then(function (h) {
+        if (h === rev) return 'ok';
+        if (h && h !== parent) return 'conflict';
+        return netGetJson(dataFile('push_status.json')).then(function (st) {
+          if (st && st.id === id && !st.ok) return st.reason === 'perime' ? 'conflict' : /^(mot de passe|jeton absent)$/.test(st.reason) ? 'denied' : 'unknown';
+          return tries < 8 ? poll() : 'unknown';
+        });
+      }).catch(function (e) { if (tries < 8) return poll(); throw e; });
     }
     return poll();
   }
 
-  // --- interception des écritures de l'app --------------------------------
-  var rawSet = localStorage.setItem.bind(localStorage);
-  localStorage.setItem = function (k, v) {
-    rawSet(k, v);
-    if (k === KEY && !applying) schedulePush();
-  };
-  function writeLocalSilently(json) { applying = true; rawSet(KEY, json); applying = false; }
-
-  function schedulePush() {
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(stampAndPush, 900);
-  }
-
-  function stampAndPush(opts) {
-    opts = opts || {};
+  // Un tour complet : recevoir, fusionner, envoyer. Un seul à la fois.
+  function sync() {
     if (!configured()) return Promise.resolve('non configuré');
-    if (!subtle) {
-      console.warn('genealogie: crypto indisponible (http ?) → pas de sync');
-      return Promise.reject(new Error('chiffrement indisponible (contexte non sécurisé ?)'));
-    }
-    var s = readLocal();
-    if (!s) return Promise.resolve('rien à envoyer');
-    s.meta = s.meta || {};
-    s.meta.updatedAt = Date.now();
-    s.meta.device = deviceId;
-    var plain = JSON.stringify(s);
-    writeLocalSilently(plain);
-    if (!opts.force && plain === lastSyncedJSON) return Promise.resolve('déjà à jour');
-    var webhookUrl = resolved().webhookUrl;
-    return encryptState(plain).then(function (enc) {
-      var envelope = {
-        enc: 'v1', salt: currentSaltB64(), iv: enc.iv, ct: enc.ct, zip: enc.zip,
-        meta: { updatedAt: s.meta.updatedAt, device: deviceId }
-      };
-      return authToken().then(function (auth) {
-        return postInChunks(webhookUrl, strToB64(JSON.stringify(envelope)), deviceId, auth);
-      });
+    if (!subtle) return Promise.reject(new Error('chiffrement indisponible (contexte non sécurisé ?)')).catch(function (e) { setStatus('⚠ ' + e.message); return 'erreur'; });
+    if (running) { again = true; return running; }
+    running = round(0).then(function (r) { failed = false; setStatus(r === 'occupé' ? 'En attente de la fin de ta saisie.' : 'À jour ✓ ' + new Date().toLocaleTimeString('fr-FR')); return r; }, function (e) {
+      console.warn('genealogie: synchronisation', e);
+      failed = !e.retry; again = again || !!e.retry;
+      setStatus('⚠ Pas synchronisé : ' + (e && e.message || e) + '. Tes modifications sont gardées ici et partiront plus tard.');
+      return 'erreur';
     }).then(function (r) {
-      if (!(r && r.ok)) throw new Error('HTTP ' + (r && r.status));
-      return pushVerdict(r.id).then(function (v) {
-        if (v === 'denied') {
-          // Le serveur n'a pas reconnu le mot de passe : rien n'a été écrit.
-          var err = new Error('sauvegarde refusée : mot de passe famille incorrect');
-          err.denied = true;
-          badPassword();
-          throw err;
-        }
-        lastSyncedJSON = plain;
-        return 'envoyé';
+      running = null;
+      if (again) { again = false; setTimeout(sync, 300); }
+      return r;
+    });
+    return running;
+  }
+  function round(n) {
+    if (window.GenApp.isBusy()) return Promise.resolve('occupé');
+    // Appareil vidé ou réinitialisé : ce n'est pas une demande de tout effacer
+    // chez les autres. On repart de l'arbre partagé.
+    if (!count(live())) { base = null; baseRev = ''; }
+    return readHead().then(function (h) {
+      if (h && h === baseRev && base) return false;
+      // Serveur d'avant head.json : ne pas relire tout l'arbre sans arrêt.
+      if (!h && base && Date.now() - lastFull < 60000) return false;
+      lastFull = Date.now();
+      return readTree().then(function (remote) {
+        if (!remote) { if (baseRev) { base = null; baseRev = ''; } return false; }
+        return keepBase(remote.rev, JSON.stringify(remote.state)).then(function () { return remote; });
       });
-    }).catch(function (e) { console.warn('genealogie: push échoué', e); throw e; });
+    }).then(function (remote) {
+      // Une fenêtre a pu s'ouvrir pendant le téléchargement.
+      if (window.GenApp.isBusy()) return 'occupé';
+      if (remote) adopt(remote);
+      if (base && cleanRev === window.Store.getRevision()) return 'à jour';
+      if (!count(live())) return 'à jour';
+      if (base && window.GenMerge.sameTree(base, live())) { cleanRev = window.Store.getRevision(); return 'à jour'; }
+      var gone = base ? Object.keys(base.persons).filter(function (id) { return !live().persons[id]; }).length : 0;
+      // Import « tout remplacer », ancienne sauvegarde… : demander avant de
+      // supprimer beaucoup de fiches chez tout le monde.
+      if (gone > Math.max(10, count(base) * 0.1) && gone !== allowed) {
+        if (document.hidden) return 'occupé';
+        if (!window.confirm(gone + ' fiches de l’arbre partagé ont disparu de cet appareil. Les supprimer aussi pour tout le monde ?\n\nAnnuler : elles sont remises ici.')) { base = null; baseRev = ''; lastFull = 0; return round(n); }
+        allowed = gone;
+      }
+      return push().then(function (v) {
+        if (v === 'ok') { allowed = 0; return 'envoyé'; }
+        if (n >= 8) throw new Error(v === 'conflict' ? 'beaucoup de modifications en même temps' : 'le serveur ne répond pas');
+        // Attente au hasard : deux appareils ne se gênent pas indéfiniment.
+        return new Promise(function (r) { setTimeout(r, 200 + Math.random() * 600 * (n + 1)); }).then(function () { return round(n + 1); });
+      });
+    });
+  }
+  function beat() {
+    setTimeout(function () { sync().then(beat, beat); }, !configured() ? 1000 : document.hidden ? POLL_HIDDEN : failed ? POLL_ERROR : POLL);
   }
 
-  // Synchro manuelle (bouton) : tire le distant puis pousse l'état local, avec
-  // retour visible. force:true garantit un envoi même si rien n'a changé.
+  function setStatus(t) { statusText = t; showSyncStatus(); }
+  function showSyncStatus() { var m = document.getElementById('genSyncMsg'); if (m && statusText) m.textContent = statusText; }
   function manualSync() {
-    var msg = document.getElementById('genSyncMsg');
-    if (!configured()) { if (msg) msg.textContent = 'Configure d\'abord la synchronisation.'; return; }
-    if (msg) msg.textContent = 'Synchronisation…';
+    var m = document.getElementById('genSyncMsg');
+    if (m) m.textContent = 'Synchronisation…';
     clearTimeout(pushTimer);
-    pull();
-    stampAndPush({ force: true })
-      .then(function () { if (msg) msg.textContent = 'Synchronisé ✓ à ' + new Date().toLocaleTimeString('fr-FR'); })
-      .catch(function (e) { if (msg) msg.textContent = 'Échec : ' + (e && e.message || e); });
+    sync();
   }
-
-  function adoptRemote(remoteStr, updatedAt) {
-    if (updatedAt > localUpdatedAt()) {
-      lastSyncedJSON = remoteStr;
-      writeLocalSilently(remoteStr);
-      location.reload();
-    }
+  function whoField() {
+    return '<label style="display:block;font-size:13px;margin:10px 0 0">Ton prénom (affiché aux autres quand tu modifies)' +
+      '<input id="genSyncWho" type="text" maxlength="30" autocomplete="given-name" style="' + syncInputStyle() + '"></label>';
   }
-
-  function pull() {
-    if (!configured() || !subtle) return;
-    var dataUrl = resolved().dataUrl;
-    var url = dataUrl + (dataUrl.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now();
-    netGetJson(url)
-      .then(function (env) {
-        if (!env) return;
-        if (env.enc === 'v1' && env.ct) {
-          // adopte le sel du serveur (clé partagée famille)
-          if (env.salt && env.salt !== currentSaltB64()) {
-            localStorage.setItem(SALT_KEY, env.salt); cryptoKey = null;
-          }
-          var ru = (env.meta && env.meta.updatedAt) || 0;
-          if (ru <= localUpdatedAt()) return; // rien de plus récent → pas de déchiffrement
-          decryptEnvelope(env)
-            .then(function (plain) { adoptRemote(plain, ru); })
-            .catch(function () { badPassword().then(pull); });
-        } else if (env.persons) { // legacy clair (seed / avant chiffrement)
-          adoptRemote(JSON.stringify(env), (env.meta && env.meta.updatedAt) || 0);
-        }
-      })
-      .catch(function () { /* hors-ligne : on garde la copie locale */ });
+  function bindWho() {
+    var w = document.getElementById('genSyncWho');
+    if (!w) return;
+    w.value = localStorage.getItem(WHO_KEY) || '';
+    w.onchange = function () { localStorage.setItem(WHO_KEY, w.value.trim()); };
   }
 
   // --- démarrage ----------------------------------------------------------
@@ -532,14 +643,13 @@
     initSyncUI();
   }
 
-  pull();
-  // Remonte l'état local au démarrage s'il contient des données (utile après
-  // une 1re configuration : sinon rien ne pousse tant qu'on n'édite pas). Gardé
-  // par localHasData() pour ne jamais écraser le distant avec un arbre vide ;
-  // si le distant est plus récent, pull() a déjà rechargé avant ce push.
-  if (configured() && localHasData()) schedulePush();
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') pull();
+  loadBase().then(function () {
+    sync();
+    beat();
   });
-  window.addEventListener('focus', pull);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') sync();
+  });
+  window.addEventListener('focus', function () { sync(); });
+  window.addEventListener('online', function () { sync(); });
 })();

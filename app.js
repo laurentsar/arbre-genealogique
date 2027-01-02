@@ -243,11 +243,12 @@
   function withUndo(label, doneMsg, fn) {
     var snapshot = JSON.stringify(state);
     Store.checkpoint(label);
-    var result = fn();
+    var result = fn(), done = JSON.stringify(state);
     toast(doneMsg, '', {
       label: 'Annuler',
       fn: function () {
-        state = JSON.parse(snapshot);
+        // Défait seulement cette opération : ce que d'autres ont modifié depuis reste.
+        state = GenMerge.merge(JSON.parse(done), JSON.parse(snapshot), state).state;
         Store.save(state);
         var shown = detailContent.dataset.personId;
         if (detailDialog.open) { if (state.persons[shown]) showInDialog(shown); else closeDetail(); }
@@ -2197,7 +2198,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.17.0';
+  var APP_VERSION = '1.18.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
@@ -2288,6 +2289,17 @@
 
   var GenApp = window.GenApp = {
     get state() { return state; },
+    // Version fusionnée avec celle des autres appareils : affichée sans recharger.
+    replaceState: function (next) {
+      state = next;
+      Store.save(state);
+      Store.flush();
+      var shown = detailContent.dataset.personId;
+      if (detailDialog.open) { if (state.persons[shown]) renderDetail(shown); else closeDetail(); }
+      refreshAll();
+    },
+    // Une saisie est en cours : attendre avant de changer l'arbre dessous.
+    isBusy: function () { return $all('dialog[open]').some(function (d) { return d !== detailDialog; }); },
     toast: toast,
     refreshAll: refreshAll,
     openDetail: openDetail,
