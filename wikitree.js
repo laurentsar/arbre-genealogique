@@ -164,6 +164,23 @@
     });
   }
 
+  // Ancêtres d'un profil sur `depth` générations, avec leurs frères et sœurs,
+  // en une seule requête. Les plus proches d'abord, `max` personnes au plus.
+  function getBranch(key, depth, max) {
+    return get({ action: 'getPeople', keys: key, ancestors: depth, siblings: 1, limit: 1000, fields: FIELDS + ',Meta' }).then(function (data) {
+      var block = (Array.isArray(data) ? data[0] : data) || {}, people = block.people || {};
+      var list = Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) { return p && p.Name; });
+      if (!list.length) throw new Error('Branche introuvable');
+      function degree(p) { return (p.Meta && p.Meta.Degrees) || 0; }
+      list.sort(function (a, b) { return degree(a) - degree(b); });
+      return { key: key, people: list.slice(0, max).map(function (p) {
+        var f = toFields(p);
+        delete f.notes;
+        return { i: p.Id, n: p.Name, fa: p.Father || 0, mo: p.Mother || 0, f: f };
+      }) };
+    });
+  }
+
   // Chemin de la photo principale d'un profil (« /photo.php/… »), ou ''.
   // Jamais pour une personne vivante ; tout autre format d'adresse est refusé.
   var PHOTO_PATH = /^\/photo\.php\/[A-Za-z0-9_\/%.,()'-]+\.(jpe?g|png|webp|gif)$/i;
@@ -196,6 +213,7 @@
   }
 
   global.WikiTree = {
+    getBranch: getBranch,
     photoPath: photoPath,
     getPhoto: getPhoto,
     search: search,

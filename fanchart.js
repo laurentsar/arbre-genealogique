@@ -174,7 +174,7 @@
     if (!root) return { generations: 0, realDepth: 0, known: 0 };
     var realDepth = ancestorDepth(state, rootId), max = maxGenerations(paper);
     var G = opts.generations ? Math.max(1, Math.min(opts.generations, realDepth)) : pickGenerationCount(realDepth);
-    var P = plan(G, paper), known = 0, cut = 0, defs = svgEl('defs');
+    var people = [{ id: rootId, gen: 0 }], P = plan(G, paper), known = 0, cut = 0, defs = svgEl('defs');
     svg.setAttribute('viewBox', '0 0 ' + P.paper.w + ' ' + P.paper.h);
     svg.setAttribute('font-family', FONT);
     svg.appendChild(svgEl('rect', { width: P.paper.w, height: P.paper.h, fill: '#fff' }));
@@ -202,6 +202,7 @@
           'stroke-width': 0.2, 'stroke-dasharray': person ? 'none' : '1 1' }));
         if (!person) continue;
         known++;
+        people.push({ id: person.id, gen: g });
         var depth = ring.outer - ring.inner, rad = ring.angle * Math.PI / 180;
         if (ring.arc) {
           var box = fit(person, (ring.inner + depth * 0.3) * rad - 3, depth - 2, 4.4);
@@ -241,9 +242,21 @@
     if (cut) {
       svg.appendChild(svgEl('text', { x: P.cx, y: n2(ty + P.R * 0.08), 'font-size': n2(P.R * 0.02), fill: '#b3261e', 'text-anchor': 'middle' }, '● la lignée continue au-delà de la feuille'));
     }
-    return { generations: G, realDepth: realDepth, max: Math.max(1, realDepth), readable: G <= Math.max(max, ARC_RINGS), better: paperFor(G), known: known, cut: cut };
+    return { generations: G, realDepth: realDepth, max: Math.max(1, realDepth), readable: G <= Math.max(max, ARC_RINGS), better: paperFor(G), known: known, cut: cut, people: people };
   }
 
-  global.FanChart = { render: render, ancestorDepth: ancestorDepth, pickGenerationCount: pickGenerationCount,
+  // Frères et sœurs des personnes de la feuille, pour la liste imprimée à la
+  // suite : [{ person, gen, sibs: [{ person, half, years }] }], chacun une seule fois.
+  function siblingList(state, people) {
+    var seen = {};
+    return people.map(function (x) {
+      if (seen[x.id]) return null;
+      seen[x.id] = true;
+      var sibs = Store.siblingsByAge(state, x.id).map(function (s) { return { person: s, half: Store.isHalfSibling(state, x.id, s.id), years: years(s) }; });
+      return sibs.length ? { person: state.persons[x.id], gen: x.gen, years: years(state.persons[x.id]), sibs: sibs } : null;
+    }).filter(Boolean);
+  }
+
+  global.FanChart = { render: render, siblingList: siblingList, ancestorDepth: ancestorDepth, pickGenerationCount: pickGenerationCount,
     maxGenerations: maxGenerations, paperFor: paperFor, plan: plan, slotHeight: slotHeight, fit: fit, parentSlots: parentSlots, PAPERS: PAPERS, MIN_FONT: MIN_FONT };
 })(window);

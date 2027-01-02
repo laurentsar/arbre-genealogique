@@ -61,6 +61,7 @@
           <summary class="btn btn-ghost btn-sm btn-icon" title="Plus d'actions" aria-label="Plus d'actions">⋯</summary>
           <div class="menu-pop" role="menu">
             <button id="btnChangeRoot" class="desk-only" type="button" role="menuitem">🔎 Aller à une personne… <kbd>Ctrl K</kbd></button>
+            <button id="btnSibs" type="button" role="menuitemcheckbox" aria-checked="false">👥 Afficher les frères et sœurs</button>
             <button id="btnFanChart" type="button" role="menuitem" title="Vue en éventail, pensée pour l'impression (ascendants uniquement)">🖨 Éventail (impression)</button>
             <button id="btnTreeHelp" class="desk-only" type="button" role="menuitem">⌨ Raccourcis</button>
           </div>
@@ -165,6 +166,7 @@
         <h2>✨ Compléter tout seul</h2>
         <p class="muted">Cherche les dates, lieux, parents et photos manquants (INSEE, WikiTree, Open Archives pour la Belgique et les Pays-Bas, Wikidata) tant que l'appli est ouverte. Sur ordinateur, laisse l'onglet ouvert : la recherche continue pendant que tu fais autre chose. Tu valides chaque trouvaille. Tout l'arbre est revu environ tous les 30 jours, avec 400 recherches par jour au plus pour ménager ces sites gratuits. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées ; sans date, l'année est estimée d'après la famille.</p>
         <label class="check-inline review-toggle"><input id="autoFillOn" type="checkbox"> Recherche automatique</label>
+        <label class="check-inline review-toggle"><input id="autoFillSibs" type="checkbox"> Proposer aussi les frères et sœurs des branches WikiTree</label>
         <p id="autoFillStatus" class="muted"></p>
         <button id="btnAutoFillNow" class="btn btn-sm" type="button" hidden>🔎 Relancer maintenant</button>
         <h3>🧩 Fiches sans lien avec l'arbre</h3>
@@ -380,6 +382,7 @@
     </div>
     <div class="btn-row">
       <label class="fan-opt">Feuille <select id="fanPaper"><option>A4</option><option>A3</option><option>A2</option><option>A1</option><option>A0</option></select></label>
+      <label class="fan-opt"><input id="fanSibsOn" type="checkbox"> Frères et sœurs</label>
       <label class="fan-opt">Générations <select id="fanGen"></select></label>
       <button type="button" id="btnFanZoomOut" class="btn btn-sm" aria-label="Réduire l'aperçu">−</button>
       <button type="button" id="btnFanZoomIn" class="btn btn-sm" aria-label="Agrandir l'aperçu">+</button>
@@ -390,6 +393,7 @@
   </div>
   <div class="fan-svg-wrap">
     <svg id="fanChartSvg" class="fan-svg"></svg>
+    <div id="fanSibs" class="fan-sibs" hidden></div>
   </div>
 </div>
 
@@ -404,6 +408,7 @@
 <script src="app.js"></script>
 <script src="online.js"></script>
 <script src="orphans.js"></script>
+<script src="branch.js"></script>
 <script src="autofill.js"></script>
 <!-- backend-config.js : présent seulement sur le build privé « famille » (gitignoré).
      Absent du build public (github.io) → chargé dynamiquement, onerror silencieux

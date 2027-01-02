@@ -308,9 +308,9 @@
   if (!App || !App.online) return; // tests : règles seules
   var $ = U.$, escapeHtml = U.escapeHtml;
   var bar = $('#reviewBar'), dlg = $('#reviewDialog'), box = $('#reviewBody');
-  var toggle = $('#autoFillOn'), statusEl = $('#autoFillStatus'), nowBtn = $('#btnAutoFillNow');
+  var toggle = $('#autoFillOn'), statusEl = $('#autoFillStatus'), nowBtn = $('#btnAutoFillNow'), sibsToggle = $('#autoFillSibs');
 
-  var mem = { on: null, checked: {}, pending: {}, day: '', count: 0 };
+  var mem = { on: null, checked: {}, pending: {}, branch: {}, cov: {}, brNo: {}, day: '', count: 0 };
   try { Object.assign(mem, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
   // v3 : photos, et deux sources de plus. Repasser une fois sur WikiTree, et
   // redemander l'accord : il ne valait que pour les sources annoncées alors.
@@ -359,7 +359,21 @@
       return ok.length ? { orphan: ok[0], others: ok.filter(function (o) { return o.drop === ok[0].drop && o.ok !== false; }).length - 1 } : null;
     }).filter(Boolean);
   }
-  function toReview() { return (mem.on ? queue() : []).concat(orphanQueue()); }
+  // Branches à valider (plan recalculé quand l'arbre change).
+  var brRev = -1, brList = [];
+  function branchQueue() {
+    if (brRev !== Store.getRevision()) {
+      brList = [];
+      Object.keys(mem.branch).forEach(function (id) {
+        var rows = global.GenBranch.useful(global.GenBranch.plan(App.state, id, mem.branch[id], branchOpts()));
+        if (rows.length) brList.push({ branch: mem.branch[id], id: id, rows: rows });
+        else delete mem.branch[id]; // tout est déjà dans l'arbre
+      });
+      brRev = Store.getRevision();
+    }
+    return brList.filter(function (b) { return !later['br' + b.id]; });
+  }
+  function toReview() { return (mem.on ? branchQueue().concat(queue()) : []).concat(orphanQueue()); }
 
   var TITLE = document.title;
   function renderBar() {
@@ -382,6 +396,7 @@
 
   function renderStatus(msg) {
     toggle.checked = !!mem.on;
+    sibsToggle.checked = mem.brSibs !== false;
     nowBtn.hidden = !mem.on;
     var lost = global.Orphans.groups(App.state).slice(1), toLink = orphanQueue().length, orphBtn = $('#btnOrphans');
     $('#orphanStatus').textContent = lost.length ? lost.reduce(function (n, g) { return n + g.length; }, 0) + ' fiche(s) sans lien avec l’arbre, en ' + lost.length + ' groupe(s). ' +
@@ -456,6 +471,46 @@
       '<button type="button" class="btn btn-accent" data-act="yes">✓ C’est la même</button></div>';
   }
 
+  function showBranch(total) {
+    var b = current, p = App.state.persons[b.id];
+    var fresh = b.rows.filter(function (r) { return r.isNew; }).length, old = b.rows.length - fresh;
+    var sibs = b.rows.filter(function (r) { return !/^(Père|Mère)$/.test(r.rel); }).length;
+    box.innerHTML = '<p class="muted review-count">' + total + ' à valider</p><h2>🌿 Branche trouvée</h2>' +
+      '<div class="review-head">' + App.avatarHTML(p) + '<div><strong>Famille de ' + escapeHtml(Store.fullName(p)) + '</strong>' +
+      '<div class="person-line-sub">' + [fresh ? fresh + ' à ajouter' : '', old ? old + ' à compléter ou relier' : ''].filter(Boolean).join(', ') + '</div></div></div>' +
+      '<p class="muted">Source : WikiTree, profil ' + escapeHtml(b.branch.key) + '. Décoche ce qui ne va pas : les ancêtres au-dessus d’une personne décochée ne sont pas ajoutés non plus. Tu pourras annuler juste après.</p>' +
+      '<label class="check-inline review-toggle"><input id="branchSibs" type="checkbox"' + (mem.brSibs !== false ? ' checked' : '') + '> Avec les frères et sœurs' + (sibs ? ' (' + sibs + ')' : '') + '</label>' +
+      '<div class="review-changes">' + b.rows.map(function (r) {
+        return '<label><input type="checkbox" checked value="' + escapeHtml(r.n) + '"><span><small>' + escapeHtml(r.rel + ' de ' + r.of) +
+          (r.isNew ? '' : r.adds.length ? ' · déjà dans l’arbre, ajoute : ' + escapeHtml(r.adds.map(function (a) { return a.label.toLowerCase(); }).join(', ')) : ' · déjà dans l’arbre, à relier') + '</small>' +
+          escapeHtml(Store.fullName(r.f)) + '<small>' + escapeHtml(dates(r.f)) + '</small></span></label>';
+      }).join('') + '</div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-act="see">Voir la source ↗</button>' +
+      '<div class="dialog-actions review-actions"><button type="button" class="btn btn-ghost" data-act="later">Plus tard</button>' +
+      '<button type="button" class="btn" data-act="no">Ne rien ajouter</button>' +
+      '<button type="button" class="btn btn-accent" data-act="yes">✓ Ajouter la branche</button></div>';
+  }
+  function reviewBranch(act) {
+    var b = current, boxes = U.$all('#reviewBody .review-changes input');
+    if (act === 'see') { App.openExternal('https://www.wikitree.com/wiki/' + encodeURIComponent(b.branch.key)); return; }
+    if (act === 'later') later['br' + b.id] = true;
+    if (act === 'no' || act === 'yes') {
+      var off = boxes.filter(function (i) { return act === 'no' || !i.checked; });
+      if (act === 'yes' && off.length === boxes.length) { App.toast('Coche au moins une personne, ou choisis « Ne rien ajouter ».'); return; }
+      off.forEach(function (i) { mem.brNo[i.value] = true; });
+      delete mem.branch[b.id];
+      if (act === 'yes') {
+        App.withUndo('avant ajout de branche', '✓ Branche ajoutée à ' + Store.fullName(App.state.persons[b.id]) + '.', function () {
+          global.GenBranch.apply(App.state, b.id, b.branch, branchOpts());
+        });
+        App.refreshAll();
+      }
+      brRev = -1;
+      persist();
+    }
+    showNext();
+  }
+
   var onlyOrphans = false;
   function showNext() {
     var q = onlyOrphans ? orphanQueue() : toReview();
@@ -467,6 +522,7 @@
     }
     current = q[0];
     if (current.orphan) { showOrphan(q.length); openReview(); return; }
+    if (current.branch) { showBranch(q.length); openReview(); return; }
     var p = current.person, o = current.prop;
     box.innerHTML = '<p class="muted review-count">' + q.length + ' à valider</p>' +
       '<div class="review-head">' + App.avatarHTML(p) + '<div><h2>' + escapeHtml(Store.fullName(p)) + '</h2>' +
@@ -507,6 +563,7 @@
     if (act === 'on' || act === 'off') { dlg.close(); setOn(act === 'on'); return; }
     if (act === 'close') { dlg.close(); return; }
     if (!current) return;
+    if (current.branch) { reviewBranch(act); return; }
     if (current.orphan) {
       var m = current.orphan;
       if (act === 'later') later[m.drop + m.key] = true;
@@ -539,6 +596,10 @@
   });
   dlg.addEventListener('close', refreshUi);
   toggle.addEventListener('change', function () { setOn(toggle.checked); });
+  sibsToggle.addEventListener('change', function () { setSibs(sibsToggle.checked); });
+  dlg.addEventListener('change', function (e) {
+    if (e.target.id === 'branchSibs') { setSibs(e.target.checked); showNext(); }
+  });
   $('#btnOrphans').addEventListener('click', function () { onlyOrphans = true; later = {}; showNext(); });
   nowBtn.addEventListener('click', function () { blocked = { insee: 0, wt: 0, oa: 0, wd: 0 }; fails = {}; skip = {}; later = {}; refreshUi(); tick(); });
 
@@ -606,6 +667,35 @@
     });
   }
 
+  // --- Branches WikiTree ------------------------------------------------------
+  // Une fiche reliée à un profil : ses ancêtres, frères et sœurs compris, en
+  // une seule recherche. `mem.cov` : profils déjà couverts par une branche reçue.
+
+  var BRANCH_GEN = 7, BRANCH_PEOPLE = 300, MAX_BRANCHES = 4;
+  function branchJob() {
+    var now = Date.now();
+    if (blocked.wt > now || Object.keys(mem.branch).length >= MAX_BRANCHES) return null;
+    var est = estNow();
+    return ordered(App.state).filter(function (p) {
+      return p.wikitree && !mem.branch[p.id] && !(now - mem.cov[p.wikitree] < RECHECK) && !(skip[p.id + '|br'] > now) && searchable(p, now, est[p.id]);
+    })[0] || null;
+  }
+  function searchBranch(p) {
+    return global.WikiTree.getBranch(p.wikitree, BRANCH_GEN, BRANCH_PEOPLE).then(function (br) {
+      var now = Date.now();
+      mem.cov[p.wikitree] = now; // même si WikiTree a renommé le profil
+      global.GenBranch.covered(br).forEach(function (n) { mem.cov[n] = now; });
+      if (global.GenBranch.useful(global.GenBranch.plan(App.state, p.id, br, branchOpts())).length) mem.branch[p.id] = br;
+      brRev = -1;
+    });
+  }
+  function branchOpts() { return { no: mem.brNo, sibs: mem.brSibs !== false }; }
+  function setSibs(v) {
+    mem.brSibs = v; brRev = -1;
+    if (v) mem.cov = {}; // les branches déjà vues sont redemandées
+    persist(); refreshUi();
+  }
+
   function photosFull() {
     return Object.keys(mem.pending).reduce(function (n, id) { return n + mem.pending[id].filter(function (o) { return o.photo; }).length; }, 0) >= MAX_PHOTOS;
   }
@@ -645,11 +735,14 @@
     if (!owner) { takeLock(); return; }
     if (mem.day !== today()) { mem.day = today(); mem.count = 0; }
     if (mem.count >= DAILY_MAX || queue().length >= MAX_WAITING) return;
-    var job = nextJob(App.state, mem.checked, Date.now(), blocked, skip, estNow());
+    // Une branche apporte toute une lignée en une recherche : elle passe d'abord.
+    var top = branchJob();
+    var job = top ? { person: top, src: 'wt', branch: true } : nextJob(App.state, mem.checked, Date.now(), blocked, skip, estNow());
     if (!job) return;
     busy = true; mem.count++;
     var id = job.person.id;
-    lookup(job).then(function (props) {
+    (top ? searchBranch(top) : lookup(job)).then(function (props) {
+      if (job.branch) { fails.wt = 0; return; }
       var c = mem.checked[id];
       if (!c || c.s !== job.sig) c = mem.checked[id] = { s: job.sig };
       c[job.src] = Date.now();
@@ -667,10 +760,10 @@
       // Le site dit « trop de demandes » : longue pause tout de suite.
       var limited = /\b429\b|saturé/.test(err && err.message);
       blocked[job.src] = Date.now() + (n < 3 && !limited ? n * 3 * 60000 : BACKOFF);
-      skip[id + '|' + job.src] = Date.now() + 6 * 3600000;
+      skip[id + '|' + (job.branch ? 'br' : job.src)] = Date.now() + 6 * 3600000;
     }).then(function () {
       // Fiches supprimées : rien à garder.
-      [mem.checked, mem.pending].forEach(function (m) { Object.keys(m).forEach(function (k) { if (!App.state.persons[k]) delete m[k]; }); });
+      [mem.checked, mem.pending, mem.branch].forEach(function (m) { Object.keys(m).forEach(function (k) { if (!App.state.persons[k]) delete m[k]; }); });
       busy = false;
       persist();
       refreshUi();

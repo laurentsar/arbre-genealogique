@@ -189,9 +189,34 @@
     group.appendChild(g);
   }
 
+  // Frère ou sœur d'un ancêtre : étiquette compacte empilée sous la personne.
+  var SIB_TOP = 104, SIB_H = 34, SIB_MAX_W = 212;
+  function drawSibling(group, n, p, half, opts) {
+    var b = p.naissance ? yearOf(p.naissance.date) : '', d = p.deces ? yearOf(p.deces.date) : '';
+    var tail = (half ? ' (demi)' : '') + (b || d ? ' ' + (b || '?') + (d ? '–' + d : '') : ''), name = Store.fullName(p);
+    var room = Math.floor((SIB_MAX_W - 20) / (13 * 0.58)) - tail.length;
+    var text = (name.length > room ? name.slice(0, room - 1) + '…' : name) + tail;
+    var w = Math.min(SIB_MAX_W, approxTextWidth(text, 13) + 20);
+    var g = svgEl('g', { class: 'tree-node tree-sib sexe-' + (p.sexe || '?') + (opts.selectedId === p.id ? ' is-selected' : ''),
+      transform: 'translate(' + n.cx + ',' + n.cy + ')', 'data-id': p.id, tabindex: '0', role: 'button' });
+    g.setAttribute('aria-label', name + (half ? ', demi-frère ou demi-sœur' : ', frère ou sœur') + ' de ' + n.ofName + '. Entrée : centrer ici. I : ouvrir la fiche.');
+    g.appendChild(svgEl('rect', { class: 'tree-sib-bg', x: -w / 2, y: -14, width: w, height: 28, rx: 14 }));
+    var t = svgEl('text', { class: 'tree-sib-text', 'text-anchor': 'middle', dy: '0.35em' });
+    t.textContent = text;
+    g.appendChild(t);
+    g.addEventListener('click', function () { if (opts.onSelect) opts.onSelect(p.id); });
+    g.addEventListener('dblclick', function (e) { e.preventDefault(); if (opts.onActivate) opts.onActivate(p.id); });
+    g.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); (opts.onActivate || opts.onSelect)(p.id); }
+      else if (e.key === ' ') { e.preventDefault(); if (opts.onSelect) opts.onSelect(p.id); }
+      else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); if (opts.onOpen) opts.onOpen(p.id); }
+    });
+    group.appendChild(g);
+  }
+
   // --- Ascendants (numérotation d'Ahnentafel : 1=racine, 2n=père, 2n+1=mère) ---
 
-  function buildAncestors(state, rootId, maxGen, ghostFor) {
+  function buildAncestors(state, rootId, maxGen, ghostFor, siblings) {
     // Layout COMPACT : au lieu de réserver 2^génération lignes (grille
     // d'Ahnentafel pleine, vide à 99 % dès qu'il manque des ancêtres, ce qui
     // forçait un dézoom illisible), on empile seulement les ancêtres RÉELS.
@@ -200,6 +225,7 @@
     var nodes = [];
     var byKey = {};
     var leafCursor = 0;
+    var left = siblings ? SIB_MAX_W / 2 : R; // étiquettes plus larges que les pastilles
     // `path` = ancêtres déjà présents sur la lignée en cours. Empêche une boucle
     // (une personne désignée comme son propre ancêtre) de se dérouler à l'infini
     // dans la limite des générations : on dessine la personne mais on ne remonte
@@ -207,7 +233,7 @@
     function rec(id, gen, slot, path) {
       if (!id || gen > maxGen) return null;
       var p = state.persons[id];
-      var n = { id: id, gen: gen, slot: slot, cx: gen * COL_W + R };
+      var n = { id: id, gen: gen, slot: slot, cx: gen * COL_W + left };
       nodes.push(n);
       byKey[gen + '_' + slot] = n;
       var cycle = !!path[id];
@@ -236,10 +262,14 @@
       } else {
         n.cy = kids.reduce(function (s, k) { return s + k.cy; }, 0) / kids.length;
       }
+      // Place réservée sous la personne : rien d'autre ne s'y dessinera,
+      // puisque les branches suivantes commencent à `leafCursor`.
+      n.sibs = siblings && p ? Store.siblingsByAge(state, id) : [];
+      if (n.sibs.length) leafCursor = Math.max(leafCursor, (n.cy + SIB_TOP + SIB_H * n.sibs.length - 32) / ROW_UNIT);
       return n;
     }
     function ghost(gen, slot, sexe, ownerId) {
-      var n = { ghost: true, role: 'parent', sexe: sexe, ownerId: ownerId, gen: gen, slot: slot, cx: gen * COL_W + R };
+      var n = { ghost: true, role: 'parent', sexe: sexe, ownerId: ownerId, gen: gen, slot: slot, cx: gen * COL_W + left };
       n.cy = (leafCursor + 0.5) * ROW_UNIT;
       leafCursor += 1;
       nodes.push(n);
@@ -251,7 +281,7 @@
     var height = Math.max(leafCursor, 1) * ROW_UNIT;
     return {
       nodes: nodes, byKey: byKey, maxGen: maxGenSeen,
-      width: (maxGenSeen + 1) * COL_W + R, height: height
+      width: (maxGenSeen + 1) * COL_W + left, height: height
     };
   }
 
@@ -263,6 +293,11 @@
       var parents = p.parentIds || [];
       var hasHidden = n.gen === maxGen && !!(parents[0] || parents[1]);
       drawPerson(nodesGroup, n.id, p, n.cx, n.cy, opts, n.id === rootId, false, hasHidden);
+      n.sibs.forEach(function (s, i) {
+        drawSibling(nodesGroup, { cx: n.cx, cy: n.cy + SIB_TOP + i * SIB_H, ofName: Store.fullName(p) }, s, Store.isHalfSibling(state, n.id, s.id), opts);
+      });
+      if (n.sibs.length) edgesGroup.appendChild(svgEl('path', { class: 'tree-edge tree-edge-sib',
+        d: 'M ' + n.cx + ' ' + (n.cy + SIB_TOP - 20) + ' V ' + (n.cy + SIB_TOP + (n.sibs.length - 1) * SIB_H) }));
     });
 
     for (var gen = 1; gen <= data.maxGen; gen++) {
@@ -498,7 +533,7 @@
           state.tx = w / 2 - box.focus.x * s;
           state.ty = pad;
         } else {
-          state.tx = pad + 70 * s - box.focus.x * s;
+          state.tx = pad + Math.max(70, box.focus.x) * s - box.focus.x * s;
           state.ty = h / 2 - box.focus.y * s;
         }
       }
@@ -647,7 +682,7 @@
       data = buildDescendants(state, rootId, maxGen, opts.ghostFor);
       renderDescendants(nodesGroup, edgesGroup, state, data, rootId, opts, maxGen);
     } else {
-      data = buildAncestors(state, rootId, maxGen, opts.ghostFor);
+      data = buildAncestors(state, rootId, maxGen, opts.ghostFor, opts.siblings);
       renderAncestors(nodesGroup, edgesGroup, state, data, rootId, opts, maxGen);
     }
     box = { width: Math.max(data.width, R * 2), height: Math.max(data.height, R * 2), focusMode: mode };

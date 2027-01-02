@@ -505,6 +505,19 @@
     return out;
   }
 
+  // Demi-frère ou demi-sœur : seulement si les deux parents de chacun sont connus.
+  function isHalfSibling(state, aId, bId) {
+    var a = getParents(state, aId), b = getParents(state, bId);
+    return a.length === 2 && b.length === 2 && a.filter(function (x) { return b.indexOf(x) !== -1; }).length === 1;
+  }
+
+  // Du plus âgé au plus jeune, sans date à la fin.
+  function siblingsByAge(state, id) {
+    return getSiblings(state, id).sort(function (x, y) {
+      return (yearOf(x.naissance && x.naissance.date) || '9999').localeCompare(yearOf(y.naissance && y.naissance.date) || '9999');
+    });
+  }
+
   function getSiblings(state, id) {
     var p = state.persons[id];
     if (!p) return [];
@@ -1114,6 +1127,8 @@
     getSpouses: getSpouses,
     getChildren: getChildren,
     getSiblings: getSiblings,
+    siblingsByAge: siblingsByAge,
+    isHalfSibling: isHalfSibling,
     fullName: fullName,
     computeAge: computeAge,
     allPersons: allPersons,

@@ -21,6 +21,7 @@ const assets = [
   'insee.js',
   'sources.js',
   'orphans.js',
+  'branch.js',
   'util.js',
   'online.js',
   'autofill.js',

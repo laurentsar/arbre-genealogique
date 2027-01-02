@@ -248,6 +248,13 @@ kbd {
 .tree-name-bg { fill: var(--name-bg); stroke: var(--border); stroke-width: 1; }
 .tree-node.is-root .tree-name-bg { stroke: var(--accent); }
 .tree-name { fill: var(--text); font-size: 18px; text-anchor: middle; font-weight: 800; }
+.tree-sib-bg { fill: var(--name-bg); stroke: var(--border); stroke-width: 1.5; }
+.tree-sib.sexe-H .tree-sib-bg { stroke: var(--male); }
+.tree-sib.sexe-F .tree-sib-bg { stroke: var(--female); }
+.tree-sib:hover .tree-sib-bg, .tree-sib:focus-visible .tree-sib-bg { stroke: var(--accent-strong); stroke-width: 2.5; }
+.tree-sib.is-selected .tree-sib-bg { stroke: var(--accent-strong); stroke-width: 3; stroke-dasharray: 6 4; }
+.tree-sib-text { fill: var(--text); font-size: 13px; font-weight: 600; }
+.tree-edge-sib { stroke: var(--line-child); stroke-width: 1.5; stroke-dasharray: 2 4; }
 .tree-years { fill: var(--years); font-size: 13px; text-anchor: middle; font-weight: 600; }
 
 /* Légère profondeur : rend les pastilles moins plates sans coût de perf
@@ -532,6 +539,13 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
 .fan-svg-wrap { flex: 1 1 auto; overflow: auto; padding: 10px; background: var(--surface-2); }
 /* Couleurs et tailles du dessin : dans fanchart.js (identiques à l'impression). */
 .fan-svg { display: block; width: 100%; height: auto; background: #fff; }
+.fan-sibs { background: #fff; color: #1c1c1c; margin-top: 10px; padding: 8mm; font: 10pt/1.35 Arial, Helvetica, sans-serif; }
+.fan-sibs[hidden] { display: none; }
+.fan-sibs h2 { font-size: 14pt; margin: 0 0 4mm; color: inherit; }
+.fan-sibs-cols { column-width: 82mm; column-gap: 8mm; }
+.fan-sibs-cols section { break-inside: avoid; margin: 0 0 3.5mm; }
+.fan-sibs-cols p { margin: 0; }
+.fan-sibs-cols small { color: #555; }
 .fan-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
 .fan-opt select { width: auto; min-height: 36px; padding: 4px 8px; }
 
@@ -541,6 +555,7 @@ dialog h2 { margin-top: 0; font-size: 1.05rem; }
   .fan-overlay { position: static !important; display: block !important; background: #fff !important; }
   .fan-overlay.hidden, .fan-toolbar { display: none !important; }
   .fan-svg-wrap { overflow: visible !important; padding: 0 !important; background: none !important; }
+  .fan-sibs { page: fansibs; break-before: page; margin: 0 !important; padding: 0 !important; }
   .fan-svg, .fan-svg * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 

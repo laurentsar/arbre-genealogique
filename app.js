@@ -501,7 +501,11 @@
 
     // Même personne au centre, même mode, mêmes générations (ex. après une
     // modification ou un ajout) : on garde le zoom et la position.
-    var viewKey = cr + '|' + treeMode + '|' + shownGen;
+    var sibBtn = $('#btnSibs');
+    sibBtn.hidden = treeMode === 'descendants'; // les enfants y sont déjà tous affichés
+    sibBtn.setAttribute('aria-checked', String(!!prefs.treeSibs));
+    sibBtn.textContent = prefs.treeSibs ? '👥 Masquer les frères et sœurs' : '👥 Afficher les frères et sœurs';
+    var viewKey = cr + '|' + treeMode + '|' + shownGen + '|' + !!prefs.treeSibs;
     var keepView = viewKey === lastViewKey;
     lastViewKey = viewKey;
 
@@ -519,6 +523,7 @@
       onOpen: openDetail,
       onAdd: addFromTree,
       ghostFor: cr,
+      siblings: !!prefs.treeSibs,
       selectedId: desk ? selectedId : null,
       keepView: keepView
     });
@@ -689,15 +694,26 @@
     var sel = $('#fanGen'), html = '';
     for (var g = 1; g <= info.max; g++) html += '<option value="' + g + '"' + (g === info.generations ? ' selected' : '') + '>' + g + '</option>';
     sel.innerHTML = html;
+    // Frères et sœurs : liste lisible à la suite de l'éventail, dont les cases
+    // sont trop petites pour les contenir.
+    var sibsOn = $('#fanSibsOn').checked, sibBox = $('#fanSibs');
+    var list = sibsOn ? FanChart.siblingList(state, info.people) : [];
+    sibBox.hidden = !list.length;
+    sibBox.innerHTML = !list.length ? '' : '<h2>Frères et sœurs — ascendance de ' + escapeHtml(Store.fullName(state.persons[fanRoot])) + '</h2><div class="fan-sibs-cols">' + list.map(function (x) {
+      return '<section><p><strong>' + escapeHtml(Store.fullName(x.person)) + '</strong>' + (x.years ? ' ' + escapeHtml(x.years) : '') + ' <small>' + (x.gen ? 'génération ' + x.gen : 'au centre') + '</small></p>' +
+        x.sibs.map(function (s) { return '<p>· ' + escapeHtml(Store.fullName(s.person)) + (s.years ? ' ' + escapeHtml(s.years) : '') + (s.half ? ' <small>(demi)</small>' : '') + '</p>'; }).join('') + '</section>';
+    }).join('') + '</div>';
     // La feuille imprimée a exactement la taille du dessin (marges comprises).
-    $('#fanPageStyle').textContent = '@page { size: ' + size.w + 'mm ' + size.h + 'mm; margin: 0; } @media print { .fan-svg { width: ' + size.w + 'mm !important; height: ' + (size.h - 1) + 'mm !important; } }';
+    $('#fanPageStyle').textContent = '@page { size: ' + size.w + 'mm ' + size.h + 'mm; margin: 0; } @page fansibs { size: ' + size.w + 'mm ' + size.h + 'mm; margin: 10mm; } @media print { .fan-svg { width: ' + size.w + 'mm !important; height: ' + (size.h - 1) + 'mm !important; } }';
     $('#fanChartInfo').textContent = (info.readable ? '' : '⚠ Texte trop petit au bord sur cette feuille' + (info.better ? ' : choisis ' + info.better + '. ' : '. ')) + info.known + ' ancêtre(s) sur ' + info.generations + ' génération(s)' +
-      (info.realDepth > info.generations ? ', ' + info.realDepth + ' connues. Pour la suite d’une lignée, ouvre l’éventail depuis un ancêtre.' : '.');
+      (info.realDepth > info.generations ? ', ' + info.realDepth + ' connues. Pour la suite d’une lignée, ouvre l’éventail depuis un ancêtre.' : '.') +
+      (sibsOn && !list.length ? ' Aucun frère ni sœur connu.' : '');
   }
   function openFanChart() {
     fanRoot = currentRoot();
     if (!fanRoot || !state.persons[fanRoot]) { alert('Ajoute au moins une personne avant de générer l’éventail.'); return; }
     fanGen = prefs.fanGen || 0; // dernier choix, sinon 6
+    $('#fanSibsOn').checked = prefs.fanSibs === undefined ? !!prefs.treeSibs : prefs.fanSibs;
     if (prefs.fanPaper && FanChart.PAPERS[prefs.fanPaper]) $('#fanPaper').value = prefs.fanPaper;
     renderFan();
     $('#fanChartOverlay').classList.remove('hidden');
@@ -705,6 +721,8 @@
   }
   function closeFanChart() { $('#fanChartOverlay').classList.add('hidden'); $('#fanPageStyle').textContent = ''; }
 
+  $('#btnSibs').addEventListener('click', function () { savePref('treeSibs', !prefs.treeSibs); renderTree(); });
+  $('#fanSibsOn').addEventListener('change', function () { savePref('fanSibs', this.checked); renderFan(); });
   $('#btnFanChart').addEventListener('click', openFanChart);
   $('#btnFanClose').addEventListener('click', closeFanChart);
   $('#fanPaper').addEventListener('change', function () { savePref('fanPaper', this.value); renderFan(); });
@@ -2138,7 +2156,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.15.0';
+  var APP_VERSION = '1.16.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
