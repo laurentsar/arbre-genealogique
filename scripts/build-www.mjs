@@ -17,6 +17,7 @@ const assets = [
   'store.js',
   'merge.js',
   'cross.js',
+  'places.js',
   'tree.js',
   'fanchart.js',
   'wikitree.js',

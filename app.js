@@ -980,7 +980,39 @@
     // calculé qu'à l'ouverture — voir les écouteurs « toggle » ci-dessous.
     if ($('#grpQuality').open) renderSuggestions();
     if ($('#grpData').open) renderBackups();
+    if ($('#grpPlaces').open) renderPlaces();
   }
+
+  // --- Statistiques des lieux ---
+  var PLACE_TOP = 30, placeAll = false, placeRows = [];
+  function renderPlaces() {
+    var level = prefs.placeLevel || 'ville', what = prefs.placeWhat || 'tous', r = GenPlaces.stats(state, what), rows = r[level];
+    $all('#placeLevel button').forEach(function (b) { var on = b.dataset.level === level; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
+    $('#placeWhat').value = what;
+    placeRows = placeAll ? rows : rows.slice(0, PLACE_TOP);
+    var word = { ville: ['ville', 'villes', 'sans ville reconnue'], dep: ['département ou province', 'départements ou provinces', 'sans département reconnu'], pays: ['pays', 'pays', 'sans pays reconnu'] }[level];
+    $('#placeInfo').textContent = r.avec ? r.avec + ' personne(s) avec un lieu : ' + rows.length + ' ' + word[rows.length > 1 ? 1 : 0] + (r.sans[level] ? ', ' + r.sans[level] + ' personne(s) ' + word[2] : '') + '. Touche un lieu pour voir les personnes.' : 'Aucun lieu saisi.';
+    var max = rows.length ? rows[0].ids.length : 1;
+    $('#placeList').innerHTML = placeRows.map(function (x, i) {
+      return '<details class="place-row" data-place="' + i + '"><summary><span class="place-name">' + escapeHtml(x.nom) + (x.sous ? ' <small class="muted">' + escapeHtml(x.sous) + '</small>' : '') + '</span><strong>' + x.ids.length + '</strong>' +
+        '<i class="place-bar" aria-hidden="true" style="width:' + Math.max(1, Math.round(100 * x.ids.length / max)) + '%"></i></summary><div class="chip-row"></div></details>';
+    }).join('');
+    $('#placeMore').hidden = placeRows.length === rows.length;
+    $('#placeMore').textContent = 'Tout afficher (' + rows.length + ')';
+  }
+  // Les personnes d'un lieu ne sont listées qu'à l'ouverture ; un toucher ouvre la fiche.
+  $('#placeList').addEventListener('toggle', function (e) {
+    var d = e.target, box = d.querySelector && d.querySelector('.chip-row'), x = d.dataset && placeRows[+d.dataset.place];
+    if (!d.open || !x || box.innerHTML) return;
+    box.innerHTML = x.ids.map(function (id) { return state.persons[id]; }).filter(Boolean).sort(function (a, b) { return Store.fullName(a).localeCompare(Store.fullName(b)); }).map(function (p) {
+      var y = Tree.yearOf(p.naissance && p.naissance.date);
+      return '<button type="button" class="chip chip-name" data-open="' + escapeHtml(p.id) + '">' + escapeHtml(Store.fullName(p) + (y ? ' (' + y + ')' : '')) + '</button>';
+    }).join('');
+  }, true);
+  $('#placeList').addEventListener('click', function (e) { var b = e.target.closest('[data-open]'); if (b) openDetail(b.dataset.open); });
+  $('#placeLevel').addEventListener('click', function (e) { var b = e.target.closest('[data-level]'); if (b) { placeAll = false; savePref('placeLevel', b.dataset.level); renderPlaces(); } });
+  $('#placeWhat').addEventListener('change', function () { placeAll = false; savePref('placeWhat', this.value); renderPlaces(); });
+  $('#placeMore').addEventListener('click', function () { placeAll = true; renderPlaces(); });
 
   // Sections repliables des Réglages : état ouvert/fermé mémorisé.
   var openGroups = prefs.groups || {};
@@ -993,6 +1025,7 @@
       if (!d.open) return;
       if (key === 'quality') renderSuggestions();
       if (key === 'data') renderBackups();
+      if (key === 'places') renderPlaces();
     });
   });
 
@@ -2208,7 +2241,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.19.0';
+  var APP_VERSION = '1.20.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 

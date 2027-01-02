@@ -98,6 +98,7 @@ python3 -m http.server 8000
 | `geneanet.js` | Page d’ascendance Geneanet copiée-collée : lecture du texte |
 | `merge.js` | Fusion à trois : plusieurs personnes modifient l’arbre en même temps |
 | `cross.js` | Croisement des sources et fiabilité de chaque fiche |
+| `places.js` | Statistiques des lieux : ville, département ou province, pays |
 | `branch.js` | Branche WikiTree (ancêtres, frères et sœurs) ajoutée en une validation |
 | `wikitree.js`, `insee.js` | Accès réseau aux deux sources |
 | `backend.js` | Synchronisation chiffrée facultative |

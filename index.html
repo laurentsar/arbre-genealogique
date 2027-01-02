@@ -198,6 +198,23 @@
       </div>
     </details>
 
+    <details class="settings-group" id="grpPlaces" data-group="places">
+      <summary><span>📍 Statistiques des lieux</span><span class="muted">par ville, département, pays</span></summary>
+      <div class="settings-card">
+        <div class="btn-row">
+          <div class="segmented" id="placeLevel" role="group" aria-label="Classer par">
+            <button type="button" data-level="ville">Ville</button><button type="button" data-level="dep">Département</button><button type="button" data-level="pays">Pays</button>
+          </div>
+          <select id="placeWhat" aria-label="Événements comptés">
+            <option value="tous">Tous les événements</option><option value="naissance">Naissances</option><option value="mariage">Mariages</option><option value="deces">Décès</option>
+          </select>
+        </div>
+        <p id="placeInfo" class="muted" role="status"></p>
+        <div id="placeList"></div>
+        <button id="placeMore" class="btn btn-sm" type="button" hidden>Tout afficher</button>
+      </div>
+    </details>
+
     <details class="settings-group settings-group-danger" id="grpDanger" data-group="danger">
       <summary><span>⚠️ Zone sensible</span><span class="muted">réinitialisation</span></summary>
       <div class="settings-card settings-danger">
@@ -416,6 +433,7 @@
 <script src="store.js"></script>
 <script src="merge.js"></script>
 <script src="cross.js"></script>
+<script src="places.js"></script>
 <script src="gedcom.js"></script>
 <script src="wikitree.js"></script>
 <script src="insee.js"></script>
