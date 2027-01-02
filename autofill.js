@@ -472,26 +472,27 @@
   }
 
   function showBranch(total) {
-    var b = current, p = App.state.persons[b.id];
+    var b = current, p = b.id ? App.state.persons[b.id] : b.branch.people[0].f, paste = !!b.paste;
     var fresh = b.rows.filter(function (r) { return r.isNew; }).length, old = b.rows.length - fresh;
     var sibs = b.rows.filter(function (r) { return !/^(Père|Mère)$/.test(r.rel); }).length;
-    box.innerHTML = '<p class="muted review-count">' + total + ' à valider</p><h2>🌿 Branche trouvée</h2>' +
+    box.innerHTML = (paste ? '' : '<p class="muted review-count">' + total + ' à valider</p>') + '<h2>🌿 ' + (paste ? 'Ascendance lue' : 'Branche trouvée') + '</h2>' +
       '<div class="review-head">' + App.avatarHTML(p) + '<div><strong>Famille de ' + escapeHtml(Store.fullName(p)) + '</strong>' +
       '<div class="person-line-sub">' + [fresh ? fresh + ' à ajouter' : '', old ? old + ' à compléter ou relier' : ''].filter(Boolean).join(', ') + '</div></div></div>' +
-      '<p class="muted">Source : WikiTree, profil ' + escapeHtml(b.branch.key) + '. Décoche ce qui ne va pas : les ancêtres au-dessus d’une personne décochée ne sont pas ajoutés non plus. Tu pourras annuler juste après.</p>' +
-      '<label class="check-inline review-toggle"><input id="branchSibs" type="checkbox"' + (mem.brSibs !== false ? ' checked' : '') + '> Avec les frères et sœurs' + (sibs ? ' (' + sibs + ')' : '') + '</label>' +
+      '<p class="muted">' + (paste ? 'Source : page Geneanet collée, ' + b.branch.people.length + ' personne(s) lue(s). Vérifie les noms et prénoms. ' + (b.left ? b.left + ' écartée(s) : peut-être vivantes, ou en désaccord avec ta famille déjà saisie. ' : '') : 'Source : WikiTree, profil ' + escapeHtml(b.branch.key) + '. ') + 'Décoche ce qui ne va pas : les ancêtres au-dessus d’une personne décochée ne sont pas ajoutés non plus. Tu pourras annuler juste après.</p>' +
+      (paste ? '' : '<label class="check-inline review-toggle"><input id="branchSibs" type="checkbox"' + (mem.brSibs !== false ? ' checked' : '') + '> Avec les frères et sœurs' + (sibs ? ' (' + sibs + ')' : '') + '</label>') +
       '<div class="review-changes">' + b.rows.map(function (r) {
         return '<label><input type="checkbox" checked value="' + escapeHtml(r.n) + '"><span><small>' + escapeHtml(r.rel + ' de ' + r.of) +
           (r.isNew ? '' : r.adds.length ? ' · déjà dans l’arbre, ajoute : ' + escapeHtml(r.adds.map(function (a) { return a.label.toLowerCase(); }).join(', ')) : ' · déjà dans l’arbre, à relier') + '</small>' +
           escapeHtml(Store.fullName(r.f)) + '<small>' + escapeHtml(dates(r.f)) + '</small></span></label>';
       }).join('') + '</div>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-act="see">Voir la source ↗</button>' +
-      '<div class="dialog-actions review-actions"><button type="button" class="btn btn-ghost" data-act="later">Plus tard</button>' +
+      (paste ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-act="see">Voir la source ↗</button>') +
+      '<div class="dialog-actions review-actions">' + (paste ? '' : '<button type="button" class="btn btn-ghost" data-act="later">Plus tard</button>') +
       '<button type="button" class="btn" data-act="no">Ne rien ajouter</button>' +
       '<button type="button" class="btn btn-accent" data-act="yes">✓ Ajouter la branche</button></div>';
   }
   function reviewBranch(act) {
     var b = current, boxes = U.$all('#reviewBody .review-changes input');
+    if (b.paste) { savePasted(act, boxes); return; }
     if (act === 'see') { App.openExternal('https://www.wikitree.com/wiki/' + encodeURIComponent(b.branch.key)); return; }
     if (act === 'later') later['br' + b.id] = true;
     if (act === 'no' || act === 'yes') {
@@ -509,6 +510,31 @@
       persist();
     }
     showNext();
+  }
+
+  // Page collée : même écran, sans rien mémoriser. Sans `id`, la personne n° 1 est créée.
+  App.reviewPasted = function (id, br) {
+    var tmp = App.state, sid = id;
+    if (!id) { tmp = JSON.parse(JSON.stringify(App.state)); sid = br.key; tmp.persons[sid] = Object.assign(JSON.parse(JSON.stringify(br.people[0].f)), { id: sid, parentIds: [], unionIds: [] }); }
+    var kept = global.GenBranch.plan(tmp, sid, br, { sibs: false }), rows = global.GenBranch.useful(kept);
+    if (!rows.length) { App.toast('Rien à ajouter : ces personnes sont déjà dans l’arbre, peut-être vivantes, ou en désaccord avec ta famille déjà saisie.'); return; }
+    current = { paste: true, id: id, branch: br, rows: rows, left: br.people.length - 1 - kept.filter(function (r) { return r.n !== br.key; }).length };
+    showBranch(0);
+    openReview();
+  };
+  function savePasted(act, boxes) {
+    var b = current, no = {};
+    boxes.forEach(function (i) { if (!i.checked) no[i.value] = true; });
+    if (act === 'yes') {
+      if (!boxes.some(function (i) { return i.checked; })) { App.toast('Coche au moins une personne, ou choisis « Ne rien ajouter ».'); return; }
+      App.withUndo('avant ajout Geneanet', '✓ Ascendance de ' + Store.fullName(b.branch.people[0].f) + ' ajoutée.', function () {
+        var id = b.id || Store.addPerson(App.state, JSON.parse(JSON.stringify(b.branch.people[0].f))).id;
+        global.GenBranch.apply(App.state, id, b.branch, { no: no, sibs: false });
+      });
+      App.refreshAll();
+    }
+    current = null;
+    dlg.close();
   }
 
   var onlyOrphans = false;

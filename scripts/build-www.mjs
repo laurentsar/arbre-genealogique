@@ -22,6 +22,7 @@ const assets = [
   'sources.js',
   'orphans.js',
   'branch.js',
+  'geneanet.js',
   'util.js',
   'online.js',
   'autofill.js',

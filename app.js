@@ -2029,6 +2029,47 @@
   // demande une permission pas toujours disponible dans la WebView Android,
   // et l'app n'embarque pas le plugin Capacitor Clipboard. Un appui long
   // marche partout, sans rien à négocier.
+  // --- Page d'ascendance Geneanet collée : toute la branche d'un coup ---
+
+  var pasteLinks = {};
+  function pasteTreeInfo(msg, canCreate) { $('#pasteTreeInfo').textContent = msg; $('#btnPasteTreeCreate').hidden = !canCreate; }
+  $('#btnPasteTree').addEventListener('click', function () {
+    $('#pasteTreeArea').value = ''; pasteLinks = {}; pasteTreeInfo('', false);
+    $('#pasteTreeDialog').showModal();
+  });
+  // Les liens de la page disent où s'arrête le prénom : on ne garde que cela.
+  $('#pasteTreeArea').addEventListener('paste', function (e) {
+    pasteLinks = GenGeneanet.linkNames(e.clipboardData && e.clipboardData.getData('text/html'));
+    pasteTreeInfo('', false);
+  });
+  $('#btnPasteTreeCancel').addEventListener('click', function () { $('#pasteTreeDialog').close(); });
+  $('#btnPasteTreeApply').addEventListener('click', function () { readPastedTree(false); });
+  $('#btnPasteTreeCreate').addEventListener('click', function () { readPastedTree(true); });
+  function readPastedTree(create) {
+    var parsed = GenGeneanet.parse($('#pasteTreeArea').value, pasteLinks), root = parsed.root;
+    if (!root || Object.keys(parsed.entries).length < 2) {
+      pasteTreeInfo('Aucune liste numérotée reconnue. Choisis la vue « liste » ou « tableau » sur Geneanet, puis copie toute la page.', false);
+      return;
+    }
+    // Personne n° 1 : celle affichée au centre si elle correspond, sinon la seule
+    // de l'arbre qui porte ce nom avec des dates compatibles.
+    var all = Store.allPersons(state).filter(function (p) { return GenBranch.compatible(p, root); });
+    var start = all.filter(function (p) { return p.id === currentRoot(); })[0] || (all.length === 1 ? all[0] : null);
+    if (!start && all.length) {
+      pasteTreeInfo('Plusieurs fiches s’appellent ' + Store.fullName(root) + '. Affiche la bonne au centre de l’arbre, puis recommence.', false);
+      return;
+    }
+    var br = GenGeneanet.toBranch(parsed, start && +Tree.yearOf(start.naissance && start.naissance.date));
+    if (!start && !create) {
+      var old = br.people[0].f.decede;
+      pasteTreeInfo('Cette page est celle de ' + Store.fullName(root) + ', absente de ton arbre. ' +
+        (old ? 'Tu peux créer sa fiche, sans lien avec les autres pour l’instant.' : 'Peut-être vivante : crée d’abord sa fiche toi-même.'), old);
+      return;
+    }
+    $('#pasteTreeDialog').close();
+    GenApp.reviewPasted(start ? start.id : null, br);
+  }
+
   $('#btnPasteGeneanet').addEventListener('click', function () {
     var ta = $('#pasteGeneanetArea');
     ta.value = '';
@@ -2156,7 +2197,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.16.0';
+  var APP_VERSION = '1.17.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 

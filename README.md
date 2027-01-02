@@ -86,6 +86,7 @@ python3 -m http.server 8000
 | `autofill.js` | Complétion automatique : recherche en tâche de fond, file « À valider » |
 | `sources.js` | Open Archives (Belgique, Pays-Bas), Wikidata, liens de recherche pré-remplis |
 | `orphans.js` | Rattachement des fiches sans lien avec l’arbre (calcul local) |
+| `geneanet.js` | Page d’ascendance Geneanet copiée-collée : lecture du texte |
 | `branch.js` | Branche WikiTree (ancêtres, frères et sœurs) ajoutée en une validation |
 | `wikitree.js`, `insee.js` | Accès réseau aux deux sources |
 | `backend.js` | Synchronisation chiffrée facultative |

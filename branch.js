@@ -19,7 +19,7 @@
 
   // Même personne, sachant qu'elle occupe déjà la même place dans la famille.
   function compatible(p, f) {
-    if (p.wikitree) return p.wikitree === f.wikitree;
+    if (p.wikitree && f.wikitree) return p.wikitree === f.wikitree;
     if (norm(p.nom) !== norm(f.nom) || norm(p.prenom).split(' ')[0] !== norm(f.prenom).split(' ')[0]) return false;
     if (/[HF]/.test(p.sexe || '') && /[HF]/.test(f.sexe || '') && p.sexe !== f.sexe) return false;
     return ['naissance', 'deces'].every(function (k) { var a = year(p[k]), b = year(f[k]); return !a || !b || a === b; });
@@ -73,6 +73,9 @@
       return row;
     }
 
+    // Page collée : la personne n° 1 est complétée aussi.
+    if (br.src === 'geneanet' && !no[start.n] && compatible(state.persons[startId], start.f)) keep(start, state.persons[startId], false, 'Fiche', start, 0);
+
     var level = [start], gen = 0;
     while (level.length) {
       var next = [];
@@ -81,9 +84,11 @@
         var cid = got[c.i].id;
         [['fa', 'H', 'Père'], ['mo', 'F', 'Mère']].forEach(function (t) {
           var q = byId[c[t[0]]];
-          if (!q || got[q.i] || no[q.n] || !dead(q.f, nowYear)) return;
+          if (!q || got[q.i] || no[q.n]) return;
           var local = cid ? parentAt(state, cid, q.f, t[1]) : undefined, link = false;
           if (local === null) return;
+          // Peut-être vivant : sert d'appui s'il est déjà dans l'arbre, jamais ajouté.
+          if (!local && !dead(q.f, nowYear)) return;
           if (!local) {
             local = elsewhere(state, q.f, cid); link = true;
             if (local && cid && isDescendant(state, local.id, cid)) return; // jamais de boucle
@@ -116,7 +121,8 @@
     var rows = plan(state, startId, br, opts), ids = {}, stats = { added: 0, completed: 0 }, people = {};
     br.people.forEach(function (q) { people[q.i] = q; if (q.n === br.key) ids[q.i] = startId; });
     rows.forEach(function (r) {
-      var f = Object.assign(JSON.parse(JSON.stringify(r.f)), { notes: 'Importé de WikiTree — https://www.wikitree.com/wiki/' + r.n });
+      var f = Object.assign(JSON.parse(JSON.stringify(r.f)), { notes: br.src === 'geneanet' ? ['Importé de Geneanet (page copiée)', r.f.notes].filter(Boolean).join('. ')
+        : 'Importé de WikiTree — https://www.wikitree.com/wiki/' + r.n });
       if (r.isNew) { ids[r.i] = Store.addPerson(state, f).id; stats.added++; return; }
       ids[r.i] = r.id;
       if (!r.adds.length && !r.link) return;
@@ -147,5 +153,5 @@
     return br.people.filter(function (q) { return q.n === br.key || ((!q.fa || byId[q.fa]) && (!q.mo || byId[q.mo])); }).map(function (q) { return q.n; });
   }
 
-  global.GenBranch = { plan: plan, useful: useful, apply: apply, covered: covered };
+  global.GenBranch = { compatible: compatible, plan: plan, useful: useful, apply: apply, covered: covered };
 })(typeof window !== 'undefined' ? window : globalThis);

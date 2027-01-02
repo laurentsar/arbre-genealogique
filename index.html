@@ -62,6 +62,7 @@
           <div class="menu-pop" role="menu">
             <button id="btnChangeRoot" class="desk-only" type="button" role="menuitem">🔎 Aller à une personne… <kbd>Ctrl K</kbd></button>
             <button id="btnSibs" type="button" role="menuitemcheckbox" aria-checked="false">👥 Afficher les frères et sœurs</button>
+            <button id="btnPasteTree" type="button" role="menuitem">📋 Coller une ascendance Geneanet</button>
             <button id="btnFanChart" type="button" role="menuitem" title="Vue en éventail, pensée pour l'impression (ascendants uniquement)">🖨 Éventail (impression)</button>
             <button id="btnTreeHelp" class="desk-only" type="button" role="menuitem">⌨ Raccourcis</button>
           </div>
@@ -256,6 +257,18 @@
   </form>
 </dialog>
 
+<dialog id="pasteTreeDialog" class="app-dialog">
+  <h2>Coller une ascendance Geneanet</h2>
+  <p class="muted">Sur Geneanet, ouvre l'ascendance d'une personne en vue <strong>liste</strong> ou <strong>tableau</strong>, avec les numéros (1, 2, 3…). Sélectionne toute la page (Ctrl A), copie (Ctrl C), puis colle ici. Tu choisis ensuite ce que tu ajoutes.</p>
+  <textarea id="pasteTreeArea" rows="10" style="width:100%" placeholder="1 - Paul EXEMPLE, né le…&#10;2 - Jean EXEMPLE, né le…" aria-label="Page copiée"></textarea>
+  <p id="pasteTreeInfo" class="muted" role="status"></p>
+  <div class="dialog-actions">
+    <button type="button" id="btnPasteTreeCancel" class="btn btn-ghost">Annuler</button>
+    <button type="button" id="btnPasteTreeCreate" class="btn" hidden>Créer cette personne</button>
+    <button type="button" id="btnPasteTreeApply" class="btn btn-accent">Lire la page</button>
+  </div>
+</dialog>
+
 <dialog id="pasteGeneanetDialog" class="app-dialog">
   <h2>Coller depuis Geneanet</h2>
   <p class="muted">Sur la fiche individu Geneanet, sélectionne et copie tout le texte (nom, dates, lieux), puis colle-le ci-dessous. Reconnaît prénom/nom/sexe/dates/lieux de naissance et décès.</p>
@@ -409,6 +422,7 @@
 <script src="online.js"></script>
 <script src="orphans.js"></script>
 <script src="branch.js"></script>
+<script src="geneanet.js"></script>
 <script src="autofill.js"></script>
 <!-- backend-config.js : présent seulement sur le build privé « famille » (gitignoré).
      Absent du build public (github.io) → chargé dynamiquement, onerror silencieux
