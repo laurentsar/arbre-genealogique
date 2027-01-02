@@ -201,3 +201,12 @@ test('WikiTree saturé = erreur, pas « aucun résultat »', async () => {
   c.fetch = async () => ({ ok: true, json: async () => [{ status: 'Limit exceeded.' }] });
   await assert.rejects(c.WikiTree.search('A', 'B'), /saturé/);
 });
+
+test('tour de l’arbre : jamais cherché d’abord, puis le plus ancien', () => {
+  const { AutoFill: A } = ctx(), day = 86400000;
+  const a = P({ id: 'a' }), b = P({ id: 'b' }), st = { persons: { a, b }, unions: {}, rootId: 'a' };
+  const at = (p, t) => ({ s: A.signature(p), insee: t, wt: t, oa: t, wd: t });
+  assert.equal(A.nextJob(st, { a: at(a, now - 40 * day) }, now, {}).person.id, 'b');
+  assert.equal(A.nextJob(st, { a: at(a, now - 40 * day), b: at(b, now - 50 * day) }, now, {}).person.id, 'b');
+  assert.deepEqual(plain(A.progress(st, { a: at(a, now - day), b: at(b, now - 50 * day) }, now)), { total: 8, done: 4, days: 1 });
+});

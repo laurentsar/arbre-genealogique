@@ -147,3 +147,26 @@ test('quota plein : les anciennes sauvegardes sont libérées pour sauver les do
   assert.deepEqual(errors, []);
   assert.ok(ls.getItem(KEY));
 });
+
+test('scan : dates impossibles entre parents et enfants', () => {
+  const { Store } = load(['store.js']);
+  const codes = (sexe, pb, pd, cb) => {
+    const s = Store.emptyState();
+    const p = Store.addPerson(s, { prenom: 'P', nom: 'X', sexe, naissance: { date: pb, lieu: '' }, deces: { date: pd, lieu: '' }, decede: true });
+    const c = Store.addPerson(s, { prenom: 'C', nom: 'X', naissance: { date: cb, lieu: '' }, decede: true });
+    Store.setParent(s, c.id, p.id, 0);
+    return plain(Store.scanDates(s)).map((b) => { assert.equal(b.id, c.id); return b.code.split(':')[0]; }).join();
+  };
+  assert.equal(codes('F', '1900', '', '1890'), 'avant-parent');
+  assert.equal(codes('F', '1900', '', '1905'), 'parent-jeune');
+  assert.equal(codes('F', '1900', '', '1913'), '', 'peut-être 13 ans : pas signalé');
+  assert.equal(codes('F', '1900', '', '1957'), 'parent-age');
+  assert.equal(codes('H', '1900', '', '1957'), '');
+  assert.equal(codes('H', '1900', '', '1982'), 'parent-age');
+  assert.equal(codes('F', '1900', '1930', '1930'), '');
+  assert.equal(codes('F', '1900', '1930-05-02', '1930-05-02'), '', 'morte en couches');
+  assert.equal(codes('F', '1900', '1930-05-02', '1930-05-03'), 'apres-deces');
+  assert.equal(codes('H', '1900', '1930-05', '1931-02'), '', 'enfant posthume');
+  assert.equal(codes('H', '1900', '1930', '1932'), 'apres-deces');
+  assert.equal(codes('H', '', '', '1932'), '');
+});

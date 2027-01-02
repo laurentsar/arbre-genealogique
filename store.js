@@ -878,9 +878,57 @@
     return out;
   }
 
+  // Jours possibles d'une date, du plus tôt au plus tard (« 1900 » = toute l'année).
+  function dayRange(dateStr) {
+    var m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec(dateStr || '');
+    if (!m) return null;
+    var y = +m[1], mo = m[2] ? +m[2] - 1 : -1, d = m[3] ? +m[3] : 0;
+    return [Date.UTC(y, mo < 0 ? 0 : mo, d || 1) / 86400000,
+      (d ? Date.UTC(y, mo, d) : mo < 0 ? Date.UTC(y, 11, 31) : Date.UTC(y, mo + 1, 0)) / 86400000];
+  }
+
+  // Dates impossibles ou très improbables entre un enfant et ses parents.
+  // Une date incomplète n'est signalée que si AUCUN jour possible ne convient.
+  // `code` identifie le souci d'un jour à l'autre (le texte peut changer).
+  function scanFamilyDates(state) {
+    var YEAR = 365.25, out = [];
+    allPersons(state).forEach(function (c) {
+      var cb = dayRange(c.naissance && c.naissance.date);
+      if (!cb) return;
+      (c.parentIds || []).forEach(function (pid) {
+        var p = state.persons[pid];
+        if (!p) return;
+        var pb = dayRange(p.naissance && p.naissance.date), pd = dayRange(p.deces && p.deces.date);
+        var mother = p.sexe === 'F', who = (mother ? 'sa mère ' : p.sexe === 'H' ? 'son père ' : 'son parent ') + fullName(p);
+        function add(code, reason) { out.push({ id: c.id, code: code + ':' + pid, reason: reason }); }
+        if (pb) {
+          if (cb[1] < pb[0]) add('avant-parent', 'né(e) avant ' + who);
+          else if (cb[1] - pb[0] < 13 * YEAR) add('parent-jeune', who + ' avait moins de 13 ans à sa naissance');
+          else if (cb[0] - pb[1] > (mother ? 55 : 80) * YEAR) add('parent-age', who + ' avait plus de ' + (mother ? 55 : 80) + ' ans à sa naissance');
+        }
+        // Un père peut mourir pendant la grossesse : 10 mois de marge.
+        if (pd && cb[0] - pd[1] > (mother ? 0 : 305)) add('apres-deces', 'né(e) après le décès de ' + who);
+      });
+    });
+    return out;
+  }
+
+  function scanDates(state) {
+    var thisYear = new Date().getFullYear(), out = [];
+    allPersons(state).forEach(function (p) {
+      var bY = yearOf(p.naissance && p.naissance.date);
+      var dY = yearOf(p.deces && p.deces.date);
+      if (bY && dY && +dY < +bY) out.push({ id: p.id, code: 'deces-avant', reason: 'décès (' + dY + ') avant naissance (' + bY + ')' });
+      if (bY && +bY > thisYear) out.push({ id: p.id, code: 'futur', reason: 'naissance dans le futur (' + bY + ')' });
+      if (bY && !dY && !p.decede && (thisYear - bY) > 115) {
+        out.push({ id: p.id, code: 'trop-age', reason: 'né(e) il y a ' + (thisYear - bY) + ' ans, non marqué(e) décédé(e)' });
+      }
+    });
+    return out.concat(scanFamilyDates(state));
+  }
+
   function scanIssues(state) {
     var persons = allPersons(state);
-    var thisYear = new Date().getFullYear();
 
     // Regroupe par nom normalisé avant de comparer : une comparaison exhaustive
     // (chaque personne contre toutes les autres, comme findSimilar) est en O(n²)
@@ -906,19 +954,13 @@
     });
     duplicates.sort(function (x, y) { return y.score - x.score; });
 
-    var noDates = [], noSexe = [], isolated = [], badDates = [];
+    var noDates = [], noSexe = [], isolated = [], badDates = scanDates(state);
     persons.forEach(function (p) {
       var bY = yearOf(p.naissance && p.naissance.date);
       var dY = yearOf(p.deces && p.deces.date);
       if (!bY && !dY) noDates.push(p.id);
       if (!p.sexe || p.sexe === '?') noSexe.push(p.id);
       if (!(p.parentIds || []).length && !(p.unionIds || []).length) isolated.push(p.id);
-
-      if (bY && dY && +dY < +bY) badDates.push({ id: p.id, reason: 'décès (' + dY + ') avant naissance (' + bY + ')' });
-      if (bY && +bY > thisYear) badDates.push({ id: p.id, reason: 'naissance dans le futur (' + bY + ')' });
-      if (bY && !dY && !p.decede && (thisYear - bY) > 115) {
-        badDates.push({ id: p.id, reason: 'né(e) il y a ' + (thisYear - bY) + ' ans, non marqué(e) décédé(e)' });
-      }
     });
 
     return {
@@ -1064,6 +1106,7 @@
     mergeInto: mergeInto,
     matchScore: matchScore,
     scanIssues: scanIssues,
+    scanDates: scanDates,
     setParent: setParent,
     mergeGedcom: mergeGedcom,
     getParents: getParents,

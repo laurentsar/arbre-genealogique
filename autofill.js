@@ -17,7 +17,8 @@
   var DAILY_MAX = 400;          // recherches par jour : sources gratuites, à ménager
   var PAUSE = 4000;             // entre deux recherches
   var BACKOFF = 30 * 60000;     // source en panne ou saturée : on la laisse tranquille
-  var MAX_WAITING = 40;         // fiches en attente : au-delà, on laisse l'utilisateur valider d'abord
+  var MAX_WAITING = 300;        // fiches en attente : au-delà, on laisse l'utilisateur valider d'abord
+  var MAX_PHOTOS = 40;          // photos en attente : au-delà, trouvailles gardées sans photo (stockage limité)
   var MAX_CHOICES = 3;          // au-delà, homonymes indépartageables : rien n'est proposé
 
   // --- Règles (fonctions pures, testées dans tests/autofill.test.mjs) --------
@@ -255,8 +256,9 @@
     return out;
   }
 
-  // `skip` : fiches en échec (« id|source » -> heure), passées pour ne pas bloquer les suivantes.
-  function nextJob(state, checked, now, blocked, skip, known) {
+  // Recherches à faire ou à refaire : `visit(tâche, heure de la dernière)`, 0 si
+  // jamais faite ou si la fiche a changé. Un retour `true` arrête le parcours.
+  function eachJob(state, checked, now, known, visit) {
     var list = ordered(state), est = known || estimates(state);
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
@@ -265,17 +267,39 @@
       var c = checked[p.id] || {}, sig = signature(p), src = sourcesFor(p);
       if (!year(p.naissance) && !year(p.deces)) sig += '|~' + e.from + '-' + e.to;
       for (var j = 0; j < src.length; j++) {
-        if (blocked[src[j]] > now || (skip && skip[p.id + '|' + src[j]] > now)) continue;
-        if (c.s === sig && c[src[j]] && now - c[src[j]] < RECHECK) continue;
-        return { person: p, src: src[j], sig: sig, est: e };
+        if (visit({ person: p, src: src[j], sig: sig, est: e }, (c.s === sig && c[src[j]]) || 0)) return;
       }
     }
-    return null;
+  }
+
+  // Jamais cherché d'abord, puis le plus ancien : avec la limite par jour, tout
+  // l'arbre est couvert avant qu'une fiche proche de la racine ne repasse.
+  // `skip` : fiches en échec (« id|source » -> heure), passées pour ne pas bloquer les suivantes.
+  function nextJob(state, checked, now, blocked, skip, known) {
+    var best = null, oldest = Infinity;
+    eachJob(state, checked, now, known, function (job, last) {
+      if (blocked[job.src] > now || (skip && skip[job.person.id + '|' + job.src] > now)) return false;
+      if ((last && now - last < RECHECK) || last >= oldest) return false;
+      best = job; oldest = last;
+      return !last;
+    });
+    return best;
+  }
+
+  // Avancement du tour de l'arbre, en recherches (une fiche × une source).
+  function progress(state, checked, now, known) {
+    var r = { total: 0, done: 0 };
+    eachJob(state, checked, now, known, function (job, last) {
+      r.total++;
+      if (last && now - last < RECHECK) r.done++;
+    });
+    r.days = Math.ceil((r.total - r.done) / DAILY_MAX);
+    return r;
   }
 
   global.AutoFill = {
     estimates: estimates, searchable: searchable, sourcesFor: sourcesFor, confidence: confidence, pick: pick,
-    pickReady: pickReady, deadParent: deadParent, changes: changes, apply: apply, nextJob: nextJob, signature: signature
+    pickReady: pickReady, deadParent: deadParent, changes: changes, apply: apply, nextJob: nextJob, progress: progress, signature: signature
   };
 
   // --- Interface -------------------------------------------------------------
@@ -379,7 +403,10 @@
       : down.length ? down.map(function (s) { return SOURCES[s]; }).join(' et ') + (down.length > 1 ? ' ne répondent' : ' ne répond') + ' pas pour l’instant, nouvel essai dans ' +
         Math.max(1, Math.ceil((Math.min.apply(null, down.map(function (s) { return blocked[s]; })) - now) / 60000)) + ' min.' + (down.length < 4 ? ' Les autres sources continuent.' : '')
       : !owner && asked ? 'La recherche tourne déjà dans un autre onglet.' : 'Recherche en cours, même dans un onglet en arrière-plan.');
+    var tour = progress(App.state, mem.checked, now, est);
     statusEl.textContent = txt + ' ' + queue().length + ' à valider.' +
+      (tour.total ? ' Tour de l’arbre : ' + Math.floor(100 * tour.done / tour.total) + ' % (' + tour.done + ' recherches sur ' + tour.total + ')' +
+        (tour.days ? ', encore ' + tour.days + ' jour' + (tour.days > 1 ? 's' : '') + ' au moins' : '') + '. Aujourd’hui : ' + (mem.day === today() ? mem.count : 0) + ' sur ' + DAILY_MAX + '.' : '') +
       (noYear ? ' ' + noYear + ' fiche(s) sans année, même estimée : ajoute une date à un proche pour les débloquer.' : '') +
       (young ? ' ' + young + ' fiche(s) sans date, peut-être vivantes : non cherchées.' : '');
   }
@@ -579,6 +606,10 @@
     });
   }
 
+  function photosFull() {
+    return Object.keys(mem.pending).reduce(function (n, id) { return n + mem.pending[id].filter(function (o) { return o.photo; }).length; }, 0) >= MAX_PHOTOS;
+  }
+
   function lookup(job) {
     var p = job.person, rejected = App.online.rejectedKeysFor(p.id);
     if (job.src === 'insee') {
@@ -590,7 +621,7 @@
         var props = pickReady(p, l, job.src, rejected, job.est);
         return props.reduce(function (chain, o) {
           o.parents = o.parents.filter(function (q) { return deadParent(o.f, q, nowYear); });
-          return chain.then(function () { return p.photo ? '' : thumb(o.file, S.getCommonsPhoto); }).then(function (img) { o.photo = img; });
+          return chain.then(function () { return p.photo || photosFull() ? '' : thumb(o.file, S.getCommonsPhoto); }).then(function (img) { o.photo = img; });
         }, Promise.resolve()).then(function () { return props; });
       });
     }
@@ -603,7 +634,7 @@
       return props.reduce(function (chain, o) {
         return chain.then(function () { return wait(1500); }).then(function () { return details(o.key); }).then(function (x) {
           o.parents = x.parents;
-          return p.photo ? '' : thumb(x.path, global.WikiTree.getPhoto);
+          return p.photo || photosFull() ? '' : thumb(x.path, global.WikiTree.getPhoto);
         }).then(function (img) { o.photo = img; });
       }, Promise.resolve()).then(function () { return props; });
     });
@@ -629,11 +660,13 @@
       });
       mem.pending[id] = (mem.pending[id] || []).filter(function (o) { return o.src !== job.src; }).concat(props);
       if (!mem.pending[id].length) delete mem.pending[id];
-    }, function () {
+    }, function (err) {
       // Panne, hors ligne, limite : fiche non marquée, réessayée plus tard.
       // Coup isolé : courte pause ; échecs de suite : on laisse la source tranquille.
       var n = fails[job.src] = (fails[job.src] || 0) + 1;
-      blocked[job.src] = Date.now() + (n < 3 ? n * 3 * 60000 : BACKOFF);
+      // Le site dit « trop de demandes » : longue pause tout de suite.
+      var limited = /\b429\b|saturé/.test(err && err.message);
+      blocked[job.src] = Date.now() + (n < 3 && !limited ? n * 3 * 60000 : BACKOFF);
       skip[id + '|' + job.src] = Date.now() + 6 * 3600000;
     }).then(function () {
       // Fiches supprimées : rien à garder.

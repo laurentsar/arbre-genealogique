@@ -1088,7 +1088,7 @@
       issues.badDates.slice(0, SUGGEST_CAP).forEach(function (b) {
         var p = state.persons[b.id];
         if (!p) return;
-        html += '<span class="chip chip-name" data-open="' + escapeHtml(b.id) + '" title="' + escapeHtml(b.reason) + '">' + escapeHtml(Store.fullName(p)) + '</span>';
+        html += '<span class="chip chip-name" data-open="' + escapeHtml(b.id) + '" title="' + escapeHtml(b.reason) + '">' + escapeHtml(Store.fullName(p) + ' — ' + b.reason) + '</span>';
       });
       if (issues.badDates.length > SUGGEST_CAP) html += '<span class="muted" style="align-self:center;font-size:0.8rem">+' + (issues.badDates.length - SUGGEST_CAP) + ' de plus</span>';
       html += '</div></div>';
@@ -1112,6 +1112,28 @@
     });
     if (fuzzy.length) renderFuzzyDuplicates(fuzzy);
   }
+
+  // Contrôle des dates une fois par jour, tant que l'appli est ouverte et à
+  // l'écran. Calcul local. Seuls les soucis nouveaux sont annoncés.
+  function dailyDatesCheck() {
+    var d = new Date(), day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    if (document.hidden || prefs.datesDay === day || !Object.keys(state.persons).length) return;
+    var seen = prefs.datesSeen || [];
+    var keys = Store.scanDates(state).map(function (b) { return b.id + '|' + b.code; });
+    var fresh = keys.filter(function (k) { return seen.indexOf(k) === -1; }).length;
+    savePref('datesDay', day);
+    savePref('datesSeen', keys);
+    if (!fresh) return;
+    toast('🔎 ' + fresh + (fresh > 1 ? ' nouvelles dates suspectes' : ' nouvelle date suspecte') + ' dans l’arbre.', '', { label: 'Voir', fn: function () {
+      switchView('settings');
+      $('#grpQuality').open = true;
+      renderSuggestions();
+      $('#suggestionsBox').scrollIntoView({ block: 'start' });
+    } }, { sticky: true });
+  }
+  setTimeout(dailyDatesCheck, 15000); // laisse d'abord la synchronisation arriver
+  setInterval(dailyDatesCheck, 600000);
+  document.addEventListener('visibilitychange', function () { setTimeout(dailyDatesCheck, 1000); });
 
   var CONFIDENCE_LABEL = { forte: 'confiance forte', 'moyenne-forte': 'confiance moyenne-forte', moyenne: 'confiance moyenne' };
 
@@ -2116,7 +2138,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.14.1';
+  var APP_VERSION = '1.15.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
