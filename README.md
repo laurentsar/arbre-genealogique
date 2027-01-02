@@ -62,8 +62,11 @@ utilise l'APK (requêtes natives) ou la page servie par HA.
   opérations lourdes proposent aussi « Annuler » juste après.
 - **Complétion automatique** (facultative) : cherche en tâche de fond les
   dates, lieux, parents et photos manquants (Fichier des décès INSEE, WikiTree, Open Archives, Wikidata) et les
-  range dans une file « À valider ». Uniquement pour les personnes décédées ou
-  nées il y a plus de 100 ans (année estimée d'après la famille si elle manque) ; rien n'est ajouté sans accord.
+  range dans une file « À valider ». Rien n'est ajouté sans accord. Les personnes
+  vivantes sont comprises (nom et année de naissance envoyés à ces sites) ; un
+  réglage permet de les exclure.
+- **Fiabilité** de chaque fiche : les sources sont croisées en silence, et la
+  fiche indique si elles la confirment ou la contredisent.
 - **Recherche** insensible aux accents (nom, lieux, années, notes).
 - **Thème** clair / sombre / automatique, préférences d'affichage mémorisées,
   navigation au clavier dans l'arbre (Tab, Entrée, I).
@@ -94,6 +97,7 @@ python3 -m http.server 8000
 | `orphans.js` | Rattachement des fiches sans lien avec l’arbre (calcul local) |
 | `geneanet.js` | Page d’ascendance Geneanet copiée-collée : lecture du texte |
 | `merge.js` | Fusion à trois : plusieurs personnes modifient l’arbre en même temps |
+| `cross.js` | Croisement des sources et fiabilité de chaque fiche |
 | `branch.js` | Branche WikiTree (ancêtres, frères et sœurs) ajoutée en une validation |
 | `wikitree.js`, `insee.js` | Accès réseau aux deux sources |
 | `backend.js` | Synchronisation chiffrée facultative |

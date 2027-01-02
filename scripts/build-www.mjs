@@ -16,6 +16,7 @@ const assets = [
   'gedcom.js',
   'store.js',
   'merge.js',
+  'cross.js',
   'tree.js',
   'fanchart.js',
   'wikitree.js',

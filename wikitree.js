@@ -182,11 +182,11 @@
   }
 
   // Chemin de la photo principale d'un profil (« /photo.php/… »), ou ''.
-  // Jamais pour une personne vivante ; tout autre format d'adresse est refusé.
+  // Pour une personne vivante, seulement si `living` ; tout autre format d'adresse est refusé.
   var PHOTO_PATH = /^\/photo\.php\/[A-Za-z0-9_\/%.,()'-]+\.(jpe?g|png|webp|gif)$/i;
-  function photoPath(p) {
+  function photoPath(p, living) {
     // `path` = image d'origine ; `url` n'est qu'une vignette de 75 px.
-    var d = p && !p.IsLiving && p.PhotoData, u = d && (d.path || d.url);
+    var d = p && (living || !p.IsLiving) && p.PhotoData, u = d && (d.path || d.url);
     return typeof u === 'string' && PHOTO_PATH.test(u) && u.indexOf('..') === -1 ? u : '';
   }
 

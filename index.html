@@ -165,9 +165,10 @@
 
       <div class="settings-card">
         <h2>✨ Compléter tout seul</h2>
-        <p class="muted">Cherche les dates, lieux, parents et photos manquants (INSEE, WikiTree, Open Archives pour la Belgique et les Pays-Bas, Wikidata) tant que l'appli est ouverte. Sur ordinateur, laisse l'onglet ouvert : la recherche continue pendant que tu fais autre chose. Tu valides chaque trouvaille. Tout l'arbre est revu environ tous les 30 jours, avec 400 recherches par jour au plus pour ménager ces sites gratuits. Seules les personnes décédées ou nées il y a plus de 100 ans sont cherchées ; sans date, l'année est estimée d'après la famille.</p>
+        <p class="muted">Cherche les dates, lieux, parents et photos manquants (INSEE, WikiTree, Open Archives pour la Belgique et les Pays-Bas, Wikidata) tant que l'appli est ouverte. Sur ordinateur, laisse l'onglet ouvert : la recherche continue pendant que tu fais autre chose. Les frères et sœurs servent aussi : ils mènent souvent au parent qui manque. Tu valides chaque trouvaille. Tout l'arbre est revu environ tous les 30 jours, avec 400 recherches par jour au plus pour ménager ces sites gratuits. Sans date, l'année est estimée d'après la famille.</p>
         <label class="check-inline review-toggle"><input id="autoFillOn" type="checkbox"> Recherche automatique</label>
         <label class="check-inline review-toggle"><input id="autoFillSibs" type="checkbox"> Proposer aussi les frères et sœurs des branches WikiTree</label>
+        <label class="check-inline review-toggle"><input id="autoFillLiving" type="checkbox"> Inclure les personnes vivantes (leur nom et leur année de naissance sont envoyés à ces sites)</label>
         <p id="autoFillStatus" class="muted"></p>
         <button id="btnAutoFillNow" class="btn btn-sm" type="button" hidden>🔎 Relancer maintenant</button>
         <h3>🧩 Fiches sans lien avec l'arbre</h3>
@@ -182,6 +183,7 @@
         <div class="btn-row" style="margin-bottom:10px">
           <button id="btnRescan" class="btn btn-sm">🔎 Rescanner</button>
         </div>
+        <p id="trustStatus" class="muted"></p>
         <div id="suggestionsBox"></div>
       </div>
 
@@ -413,6 +415,7 @@
 <script src="util.js"></script>
 <script src="store.js"></script>
 <script src="merge.js"></script>
+<script src="cross.js"></script>
 <script src="gedcom.js"></script>
 <script src="wikitree.js"></script>
 <script src="insee.js"></script>

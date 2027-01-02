@@ -446,7 +446,7 @@
   };
   function schedulePush() {
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(function () { sync(); }, 900);
+    pushTimer = setTimeout(function () { sync(); }, 500);
   }
 
   function dataFile(name) { return resolved().dataUrl.replace(/tree\.json(\?.*)?$/, name) + '?_=' + Date.now(); }

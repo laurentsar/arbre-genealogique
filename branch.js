@@ -11,10 +11,10 @@
   function year(ev) { var m = ev && /(\d{4})/.exec(ev.date || ''); return m ? +m[1] : 0; }
   function norm(s) { return Store.normalizeName(s || ''); }
 
-  // Une personne peut-être vivante n'est jamais ajoutée.
-  function dead(f, nowYear) {
+  // Peut-être vivante : ajoutée seulement si `living` (réglage de l'appareil).
+  function dead(f, nowYear, living) {
     var b = year(f.naissance);
-    return !!(f.prenom && f.nom && (f.decede || year(f.deces) || (b && b <= nowYear - 100)));
+    return !!(f.prenom && f.nom && (living || f.decede || year(f.deces) || (b && b <= nowYear - 100)));
   }
 
   // Même personne, sachant qu'elle occupe déjà la même place dans la famille.
@@ -57,7 +57,7 @@
   }
 
   // Personnes retenues, du départ vers le haut : [{ n, id, isNew, link, rel, of, gen, f, adds }].
-  // opts : { no: { profil: true } (décochés), sibs: false (sans frères et sœurs), year }.
+  // opts : { no: { profil: true } (décochés), sibs: false (sans frères et sœurs), living: true (vivants compris), year }.
   function plan(state, startId, br, opts) {
     opts = opts || {};
     var no = opts.no || {}, nowYear = opts.year || new Date().getFullYear(), rows = [], byId = {}, got = {};
@@ -87,8 +87,8 @@
           if (!q || got[q.i] || no[q.n]) return;
           var local = cid ? parentAt(state, cid, q.f, t[1]) : undefined, link = false;
           if (local === null) return;
-          // Peut-être vivant : sert d'appui s'il est déjà dans l'arbre, jamais ajouté.
-          if (!local && !dead(q.f, nowYear)) return;
+          // Écarté : sert quand même d'appui s'il est déjà dans l'arbre.
+          if (!local && !dead(q.f, nowYear, opts.living)) return;
           if (!local) {
             local = elsewhere(state, q.f, cid); link = true;
             if (local && cid && isDescendant(state, local.id, cid)) return; // jamais de boucle
@@ -98,7 +98,7 @@
         });
         if (opts.sibs === false) return;
         br.people.forEach(function (q) {
-          if (q.i === c.i || got[q.i] || no[q.n] || !dead(q.f, nowYear)) return;
+          if (q.i === c.i || got[q.i] || no[q.n] || !dead(q.f, nowYear, opts.living)) return;
           if (!(q.fa && q.fa === c.fa && got[q.fa]) && !(q.mo && q.mo === c.mo && got[q.mo])) return;
           var local = cid ? Store.getSiblings(state, cid).filter(function (x) { return compatible(x, q.f); })[0] : null, link = false;
           if (!local) {

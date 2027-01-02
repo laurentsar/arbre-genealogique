@@ -210,3 +210,69 @@ test('tour de l’arbre : jamais cherché d’abord, puis le plus ancien', () =>
   assert.equal(A.nextJob(st, { a: at(a, now - 40 * day), b: at(b, now - 50 * day) }, now, {}).person.id, 'b');
   assert.deepEqual(plain(A.progress(st, { a: at(a, now - day), b: at(b, now - 50 * day) }, now)), { total: 8, done: 4, days: 1 });
 });
+
+const famille = () => ({ rootId: 'x', meta: {}, unions: {}, persons: {
+  pere: P({ id: 'pere', prenom: 'Louis', naissance: { date: '1850', lieu: '' } }),
+  mere: P({ id: 'mere', prenom: 'Anne', nom: 'Modele', sexe: 'F', naissance: { date: '1855', lieu: '' } }),
+  x: P({ id: 'x', naissance: { date: '1880', lieu: '' }, parentIds: ['pere'] }),
+  s: P({ id: 's', prenom: 'Luce', sexe: 'F', naissance: { date: '1882', lieu: '' }, parentIds: ['pere', 'mere'] }),
+} });
+
+test('fratrie : le parent manquant vient du frère ou de la sœur, sauf doute', () => {
+  const { AutoFill: A, Store } = ctx();
+  const s = famille();
+  assert.deepEqual(plain(A.fromSiblings(s)), [{ id: 'x', parent: 'mere', via: ['s'], key: 'fratrie:mere' }]);
+  Store.setParent(s, 'x', 'mere', 1);
+  assert.equal(A.fromSiblings(s).length, 0);
+  const remarie = famille();
+  remarie.persons.m2 = P({ id: 'm2', prenom: 'Rose', sexe: 'F' });
+  remarie.persons.t = P({ id: 't', prenom: 'Marc', parentIds: ['pere', 'm2'] });
+  assert.equal(A.fromSiblings(remarie).length, 0, 'deux mères possibles');
+  const morte = famille(); morte.persons.mere.deces.date = '1870';
+  assert.equal(A.fromSiblings(morte).length, 0, 'décédée avant la naissance');
+  const jeune = famille(); jeune.persons.mere.naissance.date = '1870';
+  assert.equal(A.fromSiblings(jeune).length, 0, 'trop jeune');
+});
+
+test('un seul parent connu : l’autre est proposé si la source confirme le premier', () => {
+  const { AutoFill: A } = ctx();
+  const s = famille(), F0 = (prenom, nom, sexe, date) => ({ prenom, nom, sexe, naissance: { date, lieu: '' }, deces: { date: '', lieu: '' } });
+  const o = { f: F({ naissance: { date: '1880', lieu: '' }, deces: {} }), parents: [F0('Louis', 'Exemple', 'H', '1850'), F0('Anne', 'Modele', 'F', '1855')] };
+  const ids = (st, prop) => plain(A.changes(st.persons.x, prop, st).map((c) => c.id)).filter((i) => /^parent/.test(i));
+  assert.deepEqual(ids(s, o), ['parent.1']);
+  A.apply(s, 'x', o, ['parent.1']);
+  assert.deepEqual(plain(s.persons.x.parentIds), ['pere', 'mere'], 'relie la fiche existante, sans doublon');
+  assert.deepEqual(ids(famille(), { ...o, parents: [F0('Jacques', 'Autre', 'H', ''), o.parents[1]] }), [], 'père différent : rien');
+});
+
+test('recherche : la fratrie d’un ancêtre passe avant la génération suivante', () => {
+  const { AutoFill: A } = ctx();
+  const s = famille(), seen = [], checked = {};
+  for (let i = 0; i < 40; i++) {
+    const j = A.nextJob(s, checked, now, {}, {});
+    if (!j) break;
+    if (seen[seen.length - 1] !== j.person.id) seen.push(j.person.id);
+    checked[j.person.id] = { ...(checked[j.person.id] || {}), s: j.sig, [j.src]: now };
+  }
+  assert.deepEqual(seen, ['x', 's', 'pere', 'mere']);
+});
+
+test('personnes vivantes : cherchées et proposées seulement si le réglage le permet', () => {
+  const { AutoFill: A } = ctx();
+  const v = P({ decede: false, naissance: { date: '1955-01-30', lieu: 'Lyon' } });
+  const q = { prenom: 'Anne', nom: 'Modele', naissance: { date: '1935', lieu: '' }, deces: {} };
+  assert.equal(A.searchable(v, now), false);
+  assert.equal(A.deadParent(v, q, 2027), false);
+  A.setLiving(true);
+  assert.equal(A.searchable(v, now), true);
+  assert.equal(A.deadParent(v, q, 2027), true);
+  assert.equal(A.searchable(P({ decede: false, naissance: { date: '', lieu: '' } }), now), false, 'sans année : homonymes');
+});
+
+test('un homonyme décédé n’est pas proposé pour une fiche vivante, sauf date exacte ou lieu', () => {
+  const { AutoFill: A } = ctx();
+  const v = P({ decede: false, naissance: { date: '1955', lieu: 'Lyon' } });
+  const f = (date, lieu) => F({ naissance: { date, lieu }, deces: { date: '2010-02-02', lieu: 'Nice' } });
+  assert.equal(A.pick(v, [f('1955-04-04', 'Lille')], 'insee', []).length, 0);
+  assert.equal(A.pick(v, [f('1955-04-04', 'Lyon')], 'insee', []).length, 1);
+});

@@ -1076,10 +1076,11 @@
       issuesCache = Store.scanIssues(state);
       issuesRev = Store.getRevision();
     }
-    var issues = issuesCache;
+    var issues = issuesCache, trust = window.GenApp.trustSummary ? window.GenApp.trustSummary() : { no: [] };
+    $('#trustStatus').textContent = trust.total ? 'Croisement des sources : ' + trust.solide + ' fiche(s) confirmée(s) par au moins deux sources, ' + trust.confirmee + ' par une seule, sur ' + trust.total + '.' : '';
     var fuzzy = (issues.fuzzyDuplicates || []).filter(function (d) { return d.confidence !== 'faible'; });
     var total = issues.duplicates.length + fuzzy.length + issues.noDates.length + issues.noSexe.length +
-      issues.isolated.length + issues.badDates.length;
+      issues.isolated.length + issues.badDates.length + trust.no.length;
     if (!total) {
       box.innerHTML = '<p class="muted">Aucun souci détecté. 👍</p>';
       return;
@@ -1111,6 +1112,11 @@
       });
       if (issues.badDates.length > SUGGEST_CAP) html += '<span class="muted" style="align-self:center;font-size:0.8rem">+' + (issues.badDates.length - SUGGEST_CAP) + ' de plus</span>';
       html += '</div></div>';
+    }
+    if (trust.no.length) {
+      html += '<div class="detail-section"><h3>Sources en désaccord (' + trust.no.length + ')</h3><div class="chip-row">' + trust.no.slice(0, SUGGEST_CAP).map(function (x) {
+        return '<span class="chip chip-name" data-open="' + escapeHtml(x.id) + '">' + escapeHtml(Store.fullName(state.persons[x.id]) + ' — ' + x.text) + '</span>';
+      }).join('') + '</div></div>';
     }
     if (issues.noDates.length) {
       html += '<div class="detail-section"><h3>Sans aucune date (' + issues.noDates.length + ')</h3><div class="chip-row">' + personChips(issues.noDates) + '</div></div>';
@@ -1547,6 +1553,8 @@
         ? '<button type="button" class="btn btn-ghost btn-sm rel-edit" data-rel-edit aria-pressed="false">Corriger un lien</button>' : '') +
       '</div>';
 
+    html += window.GenApp.trustHTML ? window.GenApp.trustHTML(personId) : '';
+
     if (siblings.length) {
       html += '<div class="detail-section-muted">' + relSection('Frères et sœurs', siblings, null, null) + '</div>';
     }
@@ -1576,6 +1584,8 @@
 
     detailContent.innerHTML = html;
     detailContent.dataset.personId = personId;
+    var notHim = detailContent.querySelector('[data-trust-no]');
+    if (notHim) notHim.addEventListener('click', function () { window.GenApp.rejectFacts(personId); renderDetail(personId); });
   }
 
   // --- Photo en plein écran : pincer, molette ou double appui pour zoomer --------
@@ -2064,7 +2074,7 @@
     if (!start && !create) {
       var old = br.people[0].f.decede;
       pasteTreeInfo('Cette page est celle de ' + Store.fullName(root) + ', absente de ton arbre. ' +
-        (old ? 'Tu peux créer sa fiche, sans lien avec les autres pour l’instant.' : 'Peut-être vivante : crée d’abord sa fiche toi-même.'), old);
+        'Tu peux créer sa fiche, sans lien avec les autres pour l’instant.' + (old ? '' : ' Elle est peut-être vivante : vérifie ses dates.'), true);
       return;
     }
     $('#pasteTreeDialog').close();
@@ -2198,7 +2208,7 @@
 
   // --- Version affichée ---------------------------------------------------
 
-  var APP_VERSION = '1.18.0';
+  var APP_VERSION = '1.19.0';
   var vTop = $('#appVersion'); if (vTop) vTop.textContent = 'v' + APP_VERSION;
   var vSet = $('#appVersionSettings'); if (vSet) vSet.textContent = APP_VERSION;
 
